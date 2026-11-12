@@ -1,0 +1,27 @@
+{
+  "_help": "Shared settings for every Mac. Put per-machine changes under machines.<LocalHostName>. The manager app writes there when you press Save.",
+  "defaults": {
+    "model": "qwen3.5:35b-a3b",
+    "context": 32768,
+    "compression_threshold": 0.75,
+    "flash_attention": true,
+    "kv_cache_type": "q8_0",
+    "keep_alive": "30m",
+    "num_parallel": 1,
+    "max_loaded_models": 1,
+    "gpu_percent": 0,
+    "ollama_api": "http://127.0.0.1:11434",
+    "start_all": [
+      "ollama",
+      "model",
+      "gateway",
+      "desktop"
+    ]
+  },
+  "machines": {
+    "akrams-MacBook-Pro": {
+      "context": 65536,
+      "gpu_percent": 80
+    }
+  }
+}
