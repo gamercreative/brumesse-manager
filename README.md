@@ -50,6 +50,18 @@ python3 hermes-manager/manager.py apply         # push settings into Hermes and 
 - The GPU memory share (`iogpu.wired_limit_mb`) needs your password, so it is a separate button.
   macOS resets it on reboot, and **Start all** sets it again.
 
+## Keeping the model loaded
+
+In the settings, set **Keep model loaded for** to `forever` (or `-1`), then press
+**Save & apply**. The manager restarts Ollama once with that setting and loads the model, and the
+Model card then says "kept loaded". Any other value, like `30m` or `2h`, unloads the model after
+it has been idle that long.
+
+The manager also writes the context size into the Ollama app's own settings (only while the app
+is quit). Hermes talks to Ollama's OpenAI-compatible endpoint, which ignores the context Hermes
+asks for and uses the app's setting instead. When the two differ, Ollama reloads the model on
+every message.
+
 ## Stay awake (lid closed)
 
 The **Stay awake** panel, the menu-bar item "Stay awake with lid closed", or

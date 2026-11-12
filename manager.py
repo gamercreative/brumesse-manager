@@ -50,14 +50,22 @@ LOGS = {
 }
 COMPONENTS = ["ollama", "model", "gateway", "desktop"]
 
+# Process patterns, anchored to the start of the command line (the executable path). Unanchored
+# `pkill -f "Ollama.app/Contents"` also killed any shell or editor whose arguments merely
+# mentioned that path. These are POSIX EREs that work for both pgrep/pkill and Python re.
+RE_OLLAMA_APP_ANY = r"^[^ ]*/Ollama\.app/Contents/"
+RE_OLLAMA_MAIN = r"^[^ ]*/Ollama\.app/Contents/MacOS/Ollama( |$)"
+RE_OLLAMA_APP_SERVER = r"^[^ ]*/Ollama\.app/Contents/Resources/ollama serve( |$)"
+RE_HERMES_DESKTOP = r"^[^ ]*/Hermes\.app/Contents/MacOS/Hermes( |$)"
+
 
 # ---------------------------------------------------------------- helpers
 
-def run(cmd, timeout=60, check=False):
+def run(cmd, timeout=60, check=False, env=None):
     """Run a command, return (code, combined output)."""
     try:
         p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           text=True, timeout=timeout)
+                           text=True, timeout=timeout, env=env)
     except FileNotFoundError:
         return 127, "%s: not found" % cmd[0]
     except subprocess.TimeoutExpired:
@@ -159,7 +167,7 @@ def ctx(s):
 def desired_ollama_env(s):
     env = {
         "OLLAMA_CONTEXT_LENGTH": str(ctx(s)),
-        "OLLAMA_KEEP_ALIVE": str(s["keep_alive"]),
+        "OLLAMA_KEEP_ALIVE": keep_alive_for_env(s["keep_alive"]),
         "OLLAMA_NUM_PARALLEL": str(s["num_parallel"]),
         "OLLAMA_MAX_LOADED_MODELS": str(s["max_loaded_models"]),
         "OLLAMA_FLASH_ATTENTION": "1" if s["flash_attention"] else "",
@@ -209,15 +217,87 @@ def ollama_server_env():
     return None
 
 
+FOREVER = float("inf")
+
+
+def duration_seconds(v):
+    """Seconds for a keep-alive value: Ollama/Go durations ("30m", "1h30m0s", "5m0s"), plain
+    integers (seconds), or "-1"/"forever". Negative or absurdly long means forever."""
+    v = str(v).strip().lower()
+    if v in ("forever", "never", "inf", "infinite"):
+        return FOREVER
+    if re.fullmatch(r"-?\d+", v):
+        n = int(v)
+        return FOREVER if n < 0 else n
+    neg = v.startswith("-")
+    total = 0.0
+    for num, unit in re.findall(r"([\d.]+)(ns|us|µs|ms|s|m|h)", v):
+        total += float(num) * {"ns": 1e-9, "us": 1e-6, "µs": 1e-6, "ms": 1e-3, "s": 1, "m": 60, "h": 3600}[unit]
+    if neg or total > 10 * 365 * 86400:  # Go prints "forever" as ~292 years
+        return FOREVER
+    return total
+
+
+def keep_alive_for_api(v):
+    """Ollama's API rejects "-1" (no unit); send numbers as numbers and forever as -1."""
+    secs = duration_seconds(v)
+    if secs == FOREVER:
+        return -1
+    return int(v) if re.fullmatch(r"\d+", str(v).strip()) else str(v).strip()
+
+
+def keep_alive_for_env(v):
+    return "-1" if duration_seconds(v) == FOREVER else str(v).strip()
+
+
+# The Ollama app stores its own settings (context slider, network exposure, ...) in this SQLite
+# file and starts its server with them, overriding OLLAMA_CONTEXT_LENGTH from launchctl. Hermes
+# talks to Ollama's OpenAI-compatible endpoint, which ignores the num_ctx Hermes sends, so this
+# value decides the context Hermes's requests really run at.
+OLLAMA_APP_DB = os.path.join(HOME, "Library/Application Support/Ollama/db.sqlite")
+
+
+def ollama_app_context():
+    import sqlite3
+    try:
+        con = sqlite3.connect("file:%s?mode=ro" % OLLAMA_APP_DB, uri=True, timeout=2)
+        try:
+            row = con.execute("SELECT context_length FROM settings WHERE id = 1").fetchone()
+        finally:
+            con.close()
+        return int(row[0]) if row else None
+    except Exception:
+        return None
+
+
+def set_ollama_app_context(log, value):
+    """Only while the app is quit, or it would overwrite the change on its next save."""
+    import sqlite3
+    if run(["pgrep", "-f", RE_OLLAMA_MAIN])[0] == 0:
+        raise RuntimeError("Quit the Ollama app before changing its context setting")
+    cur = ollama_app_context()
+    if cur is None or cur == value:
+        return
+    con = sqlite3.connect(OLLAMA_APP_DB, timeout=5)
+    try:
+        con.execute("UPDATE settings SET context_length = ? WHERE id = 1", (int(value),))
+        con.commit()
+    finally:
+        con.close()
+    log("Ollama app context setting: %s -> %s" % (cur, value))
+
+
 def server_needs_restart(s, srv):
-    """Only settings that need a server restart. Context is not one: Hermes and the
-    model loader send num_ctx on every request, and the Ollama app's own context
-    slider overrides OLLAMA_CONTEXT_LENGTH anyway."""
+    """Settings that only take effect when the Ollama server restarts."""
     if not srv:
         return []
     want = {"OLLAMA_FLASH_ATTENTION": "true" if s["flash_attention"] else "false",
-            "OLLAMA_KV_CACHE_TYPE": s["kv_cache_type"] if s["kv_cache_type"] != "f16" else ""}
-    return [(k, v, srv[k]) for k, v in want.items() if k in srv and srv[k] != v]
+            "OLLAMA_KV_CACHE_TYPE": s["kv_cache_type"] if s["kv_cache_type"] != "f16" else "",
+            "OLLAMA_CONTEXT_LENGTH": str(ctx(s))}
+    out = [(k, v, srv[k]) for k, v in want.items() if k in srv and srv[k] != v]
+    if "OLLAMA_KEEP_ALIVE" in srv and duration_seconds(srv["OLLAMA_KEEP_ALIVE"]) != duration_seconds(s["keep_alive"]):
+        out.append(("OLLAMA_KEEP_ALIVE", keep_alive_for_env(s["keep_alive"]), srv["OLLAMA_KEEP_ALIVE"]))
+    return out
 
 
 def launchctl_env(keys):
@@ -232,7 +312,7 @@ def api_port(s):
 
 def app_server_pid():
     """pid of the Ollama app's own server (not a standalone `ollama serve`)."""
-    code, out = run(["pgrep", "-f", "Ollama.app/Contents/Resources/ollama serve"])
+    code, out = run(["pgrep", "-f", RE_OLLAMA_APP_SERVER])
     return int(out.split()[0]) if code == 0 and out else None
 
 
@@ -320,19 +400,24 @@ def _blob_names():
 
 
 def _kind(cmd):
-    if "MacOS/HermesManager" in cmd or "manager.py serve" in cmd:
+    """Classify by the executable at the START of the command line, so a shell, grep or editor
+    whose arguments mention these paths is never listed (or offered for killing)."""
+    exe = cmd.split(" ", 1)[0]
+    if re.match(r"^/.*\.app/Contents/MacOS/HermesManager$", cmd) or (
+            re.search(r"[Pp]ython[0-9.]*$", exe) and re.search(r"^[^ ]+ [^ ]*manager\.py serve( |$)", cmd)):
         return "manager"
-    if "Ollama.app/Contents/MacOS/Ollama" in cmd:
+    if re.match(RE_OLLAMA_MAIN, cmd):
         return "ollama-app"
-    if re.search(r"(^|/)ollama serve\b", cmd):
+    if re.match(r"^([^ ]*/)?ollama serve( |$)", cmd):
         return "ollama-server"
-    if "llama-server" in cmd or re.search(r"(^|/)ollama runner\b", cmd):
+    if re.match(r"^([^ ]*/)?(llama-server|ollama runner)( |$)", cmd):
         return "runner"
-    if "Hermes.app/Contents/MacOS/Hermes" in cmd and "Helper" not in cmd:
+    if re.match(RE_HERMES_DESKTOP, cmd):
         return "hermes-desktop"
-    if "hermes" in cmd and "gateway run" in cmd:
+    hermes_proc = exe == "/usr/bin/osascript" or "/.hermes/" in exe
+    if hermes_proc and "gateway run" in cmd:
         return "gateway"
-    if "hermes-agent/.hermes/bin/hermes" in cmd or ("/.hermes/tools/python" in cmd and "sys.exit(main())" in cmd):
+    if hermes_proc and ("hermes-agent/.hermes/bin/hermes" in cmd or "sys.exit(main())" in cmd):
         return "hermes-cli"
     return None
 
@@ -500,7 +585,7 @@ def gateway_state():
 
 
 def desktop_pid():
-    code, out = run(["pgrep", "-f", "Hermes.app/Contents/MacOS/Hermes"])
+    code, out = run(["pgrep", "-f", RE_HERMES_DESKTOP])
     return int(out.split()[0]) if code == 0 and out else None
 
 
@@ -610,8 +695,9 @@ def status():
                        if foreign and foreign["takes_api"]
                        else ("v" + version) if version and app_pid else "stopped"},
             "model": {"running": bool(model_loaded),
-                      "detail": ("%s · %s ctx · %.1f GB" % (s["model"], model_loaded["context"],
-                                                            model_loaded["size_mb"] / 1024))
+                      "detail": ("%s · %s ctx · %.1f GB · %s" % (s["model"], model_loaded["context"],
+                                                                 model_loaded["size_mb"] / 1024,
+                                                                 unload_text(model_loaded["expires"])))
                       if model_loaded else "%s not loaded" % s["model"]},
             "gateway": {"running": gw["running"],
                         "detail": ("pid %s" % gw["pid"]) if gw["running"]
@@ -628,6 +714,24 @@ def status():
         "network_exposed": network_exposed,
         "job": JOB.snapshot(),
     }
+
+
+def unload_text(expires):
+    """'kept loaded' / 'unloads in 12m' from Ollama's expires_at."""
+    import datetime
+    if not expires:
+        return ""
+    m = re.match(r"(\d{4})-(\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)?", expires)
+    if not m:
+        return ""
+    if int(m.group(1)) > 2100:
+        return "kept loaded"
+    iso = "%s-%s.%s%s" % (m.group(1), m.group(2), (m.group(3) or "0")[:6].ljust(6, "0"),
+                          (m.group(4) or "+00:00").replace("Z", "+00:00"))
+    left = (datetime.datetime.fromisoformat(iso) - datetime.datetime.now(datetime.timezone.utc)).total_seconds()
+    if left <= 0:
+        return "unloading"
+    return "unloads in %dm" % max(1, round(left / 60)) if left < 5400 else "unloads in %.1fh" % (left / 3600)
 
 
 def _num(v):
@@ -737,10 +841,20 @@ def ollama_start(log, restart=False):
         log("Ollama is already running (pid %d)." % old_pid)
         require_app_answers(s)
         return
-    if old_pid or run(["pgrep", "-f", "Ollama.app/Contents"])[0] == 0:
+    if old_pid or run(["pgrep", "-f", RE_OLLAMA_APP_ANY])[0] == 0:
         ollama_stop(log)
+    set_ollama_app_context(log, ctx(s))  # the app is quit now, so the change sticks
     log("Starting Ollama...")
-    run(["open", "-b", OLLAMA_BUNDLE_ID])
+    # `open` hands the app THIS process's environment, not launchd's current one, so a value
+    # changed with launchctl after the manager started never reached Ollama (keep-alive stayed
+    # 30m). Pass the wanted settings explicitly; empty means "Ollama's default".
+    env = dict(os.environ)
+    for k, v in desired_ollama_env(s).items():
+        if v:
+            env[k] = v
+        else:
+            env.pop(k, None)
+    run(["open", "-b", OLLAMA_BUNDLE_ID], env=env)
     for _ in range(60):
         pid = app_server_pid()
         if pid and pid != old_pid and any(r["pid"] == pid for r in ollama_listeners(s)) and ollama_up(s):
@@ -756,10 +870,10 @@ def ollama_stop(log):
     # Quit the whole app: its server only re-reads launchctl env when the app restarts.
     run(["osascript", "-e", 'tell application id "%s" to quit' % OLLAMA_BUNDLE_ID], timeout=20)
     for _ in range(20):
-        if run(["pgrep", "-f", "Ollama.app/Contents"])[0] != 0:
+        if run(["pgrep", "-f", RE_OLLAMA_APP_ANY])[0] != 0:
             break
         time.sleep(0.5)
-    run(["pkill", "-f", "Ollama.app/Contents"])
+    run(["pkill", "-f", RE_OLLAMA_APP_ANY])
     for _ in range(20):
         if not app_server_pid():
             break
@@ -791,7 +905,7 @@ def model_load(log):
     r = http_json(s["ollama_api"] + "/api/generate",
                   {"model": s["model"], "prompt": "hi", "stream": False, "think": False,
                    "options": {"num_ctx": want, "num_predict": 1},
-                   "keep_alive": s["keep_alive"]}, timeout=600)
+                   "keep_alive": keep_alive_for_api(s["keep_alive"])}, timeout=600)
     if not (r or {}).get("done"):
         # Ollama answers an empty, unfinished reply when a load fails (e.g. not enough memory).
         raise RuntimeError("Ollama could not load %s; see the ollama log tab" % s["model"])

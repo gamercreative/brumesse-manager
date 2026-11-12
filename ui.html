@@ -155,7 +155,8 @@ button.armed { background: var(--warn); color: #fff; font-weight: 600; }
           <option value="q4_0">q4_0 (least memory)</option>
         </select>
       </label>
-      <label>Keep model loaded for <input name="keep_alive" placeholder="30m, 2h, -1 = forever"></label>
+      <label>Keep model loaded for <input name="keep_alive" placeholder="30m, 2h, or forever" list="keepAliveChoices">
+        <datalist id="keepAliveChoices"><option value="forever"><option value="30m"><option value="2h"><option value="5m"></datalist></label>
       <label>Parallel requests <input name="num_parallel" type="number" min="1" max="8"></label>
       <label>Max loaded models <input name="max_loaded_models" type="number" min="1" max="4"></label>
       <label>GPU share of RAM (%)

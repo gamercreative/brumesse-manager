@@ -21,6 +21,7 @@
   "machines": {
     "akrams-MacBook-Pro": {
       "context": 65536,
+      "keep_alive": "forever",
       "gpu_percent": 80
     }
   }
