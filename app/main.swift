@@ -1,16 +1,23 @@
-// Hermes Manager.app: a window + menu-bar icon around manager.py's local web UI.
-// Built by ../build-app.sh; the path to manager.py is stored in Info.plist (HermesManagerDir).
+// Brumesse.app: a translucent window + menu-bar icon around manager.py's local web UI.
+// Built by ../build-app.sh; the path to manager.py is stored in Info.plist (BrumesseDir).
+//
+// The window is glass: an NSVisualEffectView blurs the desktop behind it, and the web view on top
+// is transparent, so the page's glass panels float over your wallpaper. Launched with --hidden
+// (start at login), it lives in the menu bar until you open the window.
 import Cocoa
 import WebKit
 
 let port = 8765
 let baseURL = URL(string: "http://127.0.0.1:\(port)/")!
+let pageURL = URL(string: "http://127.0.0.1:\(port)/?shell=glass")!
+let startHidden = CommandLine.arguments.contains("--hidden")
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     var window: NSWindow!
     var web: WKWebView!
     var server: Process?
     var statusItem: NSStatusItem!
+    var awakeItem: NSMenuItem!
 
     func applicationDidFinishLaunching(_ note: Notification) {
         buildMenu()
@@ -19,14 +26,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         startServerIfNeeded { [weak self] ok in
             guard let self = self else { return }
             if ok {
-                self.web.load(URLRequest(url: baseURL))
+                self.web.load(URLRequest(url: pageURL))
             } else {
                 self.web.loadHTMLString(
-                    "<body style='font:14px -apple-system;padding:24px'>Could not start manager.py. " +
-                    "See ~/Library/Logs/HermesManager.log</body>", baseURL: nil)
+                    "<body style='font:14px -apple-system;padding:24px;color:#888'>Could not start manager.py. " +
+                    "See ~/Library/Logs/Brumesse.log</body>", baseURL: nil)
             }
         }
-        NSApp.activate(ignoringOtherApps: true)
+        if startHidden {
+            NSApp.setActivationPolicy(.accessory)
+        } else {
+            showWindow()
+        }
     }
 
     // MARK: server
@@ -47,11 +58,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func startServerIfNeeded(_ done: @escaping (Bool) -> Void) {
         DispatchQueue.global().async {
             if !self.serverResponds() {
-                let dir = Bundle.main.object(forInfoDictionaryKey: "HermesManagerDir") as? String ?? ""
+                let dir = Bundle.main.object(forInfoDictionaryKey: "BrumesseDir") as? String ?? ""
                 let logURL = FileManager.default.homeDirectoryForCurrentUser
-                    .appendingPathComponent("Library/Logs/HermesManager.log")
-                FileManager.default.createFile(atPath: logURL.path, contents: nil)
+                    .appendingPathComponent("Library/Logs/Brumesse.log")
+                // Append across launches; start over once the log passes 5 MB.
+                let size = (try? FileManager.default.attributesOfItem(atPath: logURL.path))?[.size] as? Int
+                if size == nil || size! > 5_000_000 {
+                    FileManager.default.createFile(atPath: logURL.path, contents: nil)
+                }
                 let log = try? FileHandle(forWritingTo: logURL)
+                log?.seekToEndOfFile()
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
                 p.arguments = ["\(dir)/manager.py", "serve", "--port", "\(port)"]
@@ -64,7 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 }
                 self.server = p
             }
-            for _ in 0..<40 {
+            for _ in 0..<60 {
                 if self.serverResponds() { DispatchQueue.main.async { done(true) }; return }
                 Thread.sleep(forTimeInterval: 0.25)
             }
@@ -73,30 +89,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationWillTerminate(_ note: Notification) {
-        server?.terminate()  // services keep running; only the UI backend stops
+        server?.terminate()  // the models keep running; only the manager's engine stops
     }
 
     // MARK: window
 
     func buildWindow() {
-        web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
-        web.setValue(false, forKey: "drawsBackground")
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1060, height: 820),
-                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 820),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
-        window.title = "Hermes Manager"
-        window.contentView = web
-        window.minSize = NSSize(width: 420, height: 400)
+        window.title = "Brumesse"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.minSize = NSSize(width: 760, height: 520)
         window.isReleasedWhenClosed = false
         window.delegate = self
+
+        let glass = NSVisualEffectView()
+        glass.material = .underWindowBackground
+        glass.blendingMode = .behindWindow
+        glass.state = .followsWindowActiveState
+        window.contentView = glass
+
+        web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        web.setValue(false, forKey: "drawsBackground")
+        if #available(macOS 12.0, *) { web.underPageBackgroundColor = .clear }
+        // Leave the title bar strip to the window so it can still be dragged by its top edge.
+        web.frame = window.contentLayoutRect
+        web.autoresizingMask = [.width, .height]
+        glass.addSubview(web)
+
         window.center()
-        window.setFrameAutosaveName("HermesManagerWindow")
-        window.makeKeyAndOrderFront(nil)
+        window.setFrameAutosaveName("BrumesseWindow")
     }
 
     @objc func showWindow() {
+        NSApp.setActivationPolicy(.regular)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        // Closing the window leaves only the menu-bar icon (no Dock icon) until it is opened again.
+        NSApp.setActivationPolicy(.accessory)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -104,30 +141,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return true
     }
 
-    // Closing the window keeps the menu-bar icon; Cmd+Q quits.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     // MARK: menu bar icon
 
     func buildStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "server.rack",
-                                           accessibilityDescription: "Hermes Manager")
         let menu = NSMenu()
-        menu.addItem(withTitle: "Open Hermes Manager", action: #selector(showWindow), keyEquivalent: "")
+        menu.addItem(withTitle: "Open Brumesse", action: #selector(showWindow), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Start all", action: #selector(startAll), keyEquivalent: "")
         menu.addItem(withTitle: "Stop all", action: #selector(stopAll), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Start llama.cpp", action: #selector(startLlama), keyEquivalent: "")
+        menu.addItem(withTitle: "Stop llama.cpp", action: #selector(stopLlama), keyEquivalent: "")
         menu.addItem(withTitle: "Restart gateway", action: #selector(restartGateway), keyEquivalent: "")
         menu.addItem(.separator())
-        awakeItem = menu.addItem(withTitle: "Stay awake with lid closed", action: #selector(toggleAwake),
-                                 keyEquivalent: "")
+        awakeItem = menu.addItem(withTitle: "Stay awake with lid closed", action: #selector(toggleAwake), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: "Quit Brumesse", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.delegate = self
         statusItem.menu = menu
         refreshAwakeIcon()
-        // Keep the icon honest if the mode is changed from the window or a terminal.
         Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in self?.refreshAwakeIcon() }
     }
 
@@ -135,10 +170,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func startAll() { runAction("up") }
     @objc func stopAll() { runAction("down") }
     @objc func restartGateway() { runAction("restart:gateway") }
+    @objc func startLlama() { runAction("start:llama") }
+    @objc func stopLlama() { runAction("stop:llama") }
 
     // MARK: stay awake (pmset disablesleep), read directly so the checkmark is always current
-
-    var awakeItem: NSMenuItem!
 
     func sleepDisabled() -> Bool {
         let p = Process(), pipe = Pipe()
@@ -151,19 +186,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return out.range(of: #"SleepDisabled\s+1"#, options: .regularExpression) != nil
     }
 
+    // The silhouette (Resources/MenuIcon.png, a template image so it follows the menu bar's color);
+    // a sun while the Mac stays awake with the lid closed.
+    lazy var menuIcon: NSImage? = {
+        let img = Bundle.main.image(forResource: "MenuIcon")
+        img?.isTemplate = true
+        img?.accessibilityDescription = "Brumesse"
+        return img
+    }()
+
     func refreshAwakeIcon() {
         let on = sleepDisabled()
         awakeItem?.state = on ? .on : .off
-        statusItem.button?.image = NSImage(systemSymbolName: on ? "sun.max.fill" : "server.rack",
-                                           accessibilityDescription: on ? "Hermes Manager (staying awake)"
-                                                                        : "Hermes Manager")
+        statusItem.button?.image = on
+            ? NSImage(systemSymbolName: "sun.max.fill", accessibilityDescription: "Brumesse (staying awake)")
+            : (menuIcon ?? NSImage(systemSymbolName: "server.rack", accessibilityDescription: "Brumesse"))
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) { refreshAwakeIcon() }
 
     @objc func toggleAwake() {
         runAction(sleepDisabled() ? "awake:off" : "awake:on")
-        // The password prompt takes a moment; check again shortly after.
         for delay in [5.0, 15.0, 40.0] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.refreshAwakeIcon() }
         }
@@ -178,8 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         appMenu.addItem(withTitle: "Reload", action: #selector(reload), keyEquivalent: "r")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Hide", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        appMenu.addItem(withTitle: "Quit Hermes Manager",
-                        action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit Brumesse", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
 
         let editItem = NSMenuItem(); main.addItem(editItem)
@@ -207,5 +249,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(.regular)
+app.setActivationPolicy(startHidden ? .accessory : .regular)
 app.run()

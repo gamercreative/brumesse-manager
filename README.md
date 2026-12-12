@@ -1,90 +1,213 @@
-# Hermes Manager
+# Brumesse
 
-One place to run and watch the local Hermes stack on each Mac:
-**Ollama → model → Hermes gateway → Hermes desktop**.
+*Brume* is French for mist. Brumesse is the manager for the local model stack (it was called Hermes Manager until 2.1).
 
-- `Hermes Manager.app`: a window plus a menu-bar icon (server rack). It has a status card for
-  each part, memory use, a list of settings that are out of sync, a settings form and log viewers.
-- `manager.py`: the engine, using only the Python standard library. The app runs it in the
-  background, and you can also run it from a terminal.
-- `config.json`: settings shared by all your Macs, with per-Mac overrides under
-  `machines.<LocalHostName>`. When you press Save in the app, it writes this Mac's overrides there.
-- `../scripts/start-hermes-gateway.command` and `../scripts/start-hermes-desktop.command`:
-  double-clickable shortcuts that use the same engine.
+One window for the local model stack on each Mac: **Ollama**, the **llama.cpp server** with saved
+presets, your **GGUF files and Ollama models**, **Hermes** (gateway and desktop), and the apps that
+use the models (**Qwen Code**, **Continue**, anything OpenAI-compatible). Macs can be linked so one
+runs the models (the Pro) and another controls it (the Air).
+
+The window is a translucent macOS window with a sidebar:
+
+| Page | What it does |
+|---|---|
+| Overview | status cards with start/stop, settings out of sync, memory, stay awake, startup and watchdog, related processes |
+| llama.cpp | server status and every URL to reach it, preset editor with the exact command, benchmark |
+| Models | GGUF files with what the file contains (context, MoE, engram, MTP, vision); Ollama models with Load, Use for Hermes, Run in llama.cpp, Pull, Delete |
+| Clients | every endpoint on this Mac and linked Macs, a reachability test, and setup for Qwen Code, Hermes, Continue and any app |
+| Devices | this Mac's addresses, “let other Macs control this one”, linked Macs, and what a linked Mac may do |
+| Settings | Ollama and Hermes, engines, startup (per Mac, stored in `config.json`) |
+| Logs | llama.cpp, Ollama, gateway, Hermes and manager logs |
 
 ## Setting up a Mac (once per Mac)
 
-1. Copy or sync this whole `agentic_harness` folder to the Mac (git, iCloud Drive or AirDrop).
-   It must sit at a path the app can find, so rebuild the app if you move the folder.
+1. Put this folder on the Mac (git clone or sync). The app remembers where it is, so rebuild the
+   app if you move the folder.
 2. Install the Xcode command line tools if you haven't: `xcode-select --install`
-3. Build and install the app:
-   ```bash
-   ./hermes-manager/build-app.sh
-   ```
-   This puts **Hermes Manager.app** in `~/Applications`.
-4. Open it. The first time, macOS asks whether it may access your Documents folder. Click Allow.
-   You'll be asked again after each rebuild.
-5. In **Settings for <this Mac>**, choose a model and context size that fit the Mac's RAM,
-   then press **Save & apply**.
-   Rough guide for `qwen3.5:35b-a3b` (about 22 GB): 32 GB RAM → 64k context with q8_0 KV cache
-   and an 80% GPU share. With 24 GB or less, use a smaller model such as `qwen3:8b`.
+3. Build and install the app: `./build-app.sh`. It lands in `~/Applications` as **Brumesse** and opens.
+4. Open it. macOS asks once whether it may access your Documents folder: Allow.
+5. **Settings**: choose the Ollama model and context for this Mac, then **Save & apply**.
+6. Optional: **Settings → Open at login** and **Run Start all when the manager opens**, so the
+   models come back on their own after a restart.
 
-## Terminal use
+Closing the window keeps Brumesse in the menu bar (the silhouette icon, a sun while staying awake).
+**Quit** stops only the manager; models and servers keep running.
 
-```bash
-python3 hermes-manager/manager.py status        # what is running, memory, settings out of sync
-python3 hermes-manager/manager.py up            # start everything in "start_all"
-python3 hermes-manager/manager.py down          # close desktop, stop gateway, unload model
-python3 hermes-manager/manager.py restart gateway
-python3 hermes-manager/manager.py apply         # push settings into Hermes and Ollama
-```
+## Linking Macs: runner and configurator
 
-## What "Apply" does
+Each Mac runs its own manager and works on its own. Linking is optional.
 
-- Writes `model.default`, `model.context_length`, `model.ollama_num_ctx` and
-  `compression.threshold` into `~/.hermes/config.yaml` through `hermes config set`.
-- Sets the Ollama environment variables with `launchctl setenv`: flash attention, KV cache type,
-  keep-alive, parallel requests and max loaded models. It restarts Ollama only when flash
-  attention or the KV cache type changed, then reloads the model at the configured context.
-- Restarts the gateway if the Hermes config changed. Hermes desktop must be restarted by hand.
-- The GPU memory share (`iogpu.wired_limit_mb`) needs your password, so it is a separate button.
-  macOS resets it on reboot, and **Start all** sets it again.
+1. On the Pro: **Devices → Let other Macs control this one** → on. The Pro now answers on port
+   8766 (change it there) and shows a **pairing key** and the addresses to use. macOS may ask
+   whether Python may accept incoming connections: allow it.
+2. On the Air: **Devices → Control another Mac** → enter one of the Pro's addresses
+   (`akrams-MacBook-Pro.local`, its Tailscale IP, or its Wi-Fi IP) and the key → **Link**.
+3. The sidebar now has a switch: **This Mac | Pro**. With Pro selected, Overview, llama.cpp,
+   Models and Logs show and control the Pro.
 
-## Keeping the model loaded
+What the Air may do on the Pro (the Devices page lists every action):
 
-In the settings, set **Keep model loaded for** to `forever` (or `-1`), then press
-**Save & apply**. The manager restarts Ollama once with that setting and loads the model, and the
-Model card then says "kept loaded". Any other value, like `30m` or `2h`, unloads the model after
-it has been idle that long.
+- **Allowed**: start, stop and restart Ollama, llama.cpp and the gateway; load, unload and pull
+  Ollama models; create, edit, switch and benchmark llama.cpp presets; read the llama.cpp and
+  Ollama logs.
+- **Only on the Pro itself**: settings, GPU memory limit, stay awake, start at login, Start all /
+  Stop all, Apply, deleting models, which model Hermes uses, the Hermes desktop app, killing
+  processes, pairing keys and client setup.
+- Presets edited from the Air may only use model files inside the Pro's models folder or Ollama's
+  storage, and their **extra arguments** can only be changed on the Pro, because llama-server
+  arguments can name any file or folder.
 
-The manager also writes the context size into the Ollama app's own settings (only while the app
-is quit). Hermes talks to Ollama's OpenAI-compatible endpoint, which ignores the context Hermes
-asks for and uses the app's setting instead. When the two differ, Ollama reloads the model on
-every message.
+Security: the runner only listens when you turn it on, and every request needs the pairing key
+(compared in constant time; wrong keys are slowed down). The key stays in each Mac's
+`~/Library/Application Support/Brumesse/remote.json` (mode 600), never in `config.json`, and
+the window never sends it to the page: the Air's manager adds it when it forwards a request.
+**New key** unlinks every Mac at once. Over Tailscale the traffic is encrypted; over Wi-Fi it is
+plain HTTP, so link over Wi-Fi only on networks you trust.
+
+## Connecting apps (Clients page)
+
+Every engine speaks the OpenAI API at `<base URL>/v1`. An app needs three values: the **base
+URL**, the **model name**, and an **API key** (any text when the server has none).
+
+- **Endpoints** lists llama.cpp and Ollama on this Mac and on each linked Mac, with the URL this
+  Mac should use and the models each serves. **Test from this Mac** checks that it answers.
+  An endpoint on another Mac is only reachable when its server listens on the network: llama.cpp
+  presets have **Who can connect → Every device on the network**; Ollama needs **Expose Ollama to
+  the network** in the Ollama app's settings.
+- **Qwen Code**: **Add to Qwen Code on this Mac** writes an OpenAI provider into
+  `~/.qwen/settings.json` (model, base URL, context window, key in `env`) and can make it the
+  default. A backup of the file is kept next to it (last 5). In Qwen Code, switch with `/model`.
+  Remove takes it out again.
+- **Hermes**: **Point Hermes at …** makes Hermes on this Mac use that endpoint, for example the
+  Air's Hermes running on the Pro's llama.cpp. **Use Ollama on this Mac instead** switches back.
+  Settings → **Hermes uses** shows which one is active.
+- **Continue** (VS Code): a ready-to-paste block for `~/.continue/config.yaml`.
+- **Any app**: the three values, a `curl` test, a Python example with the `openai` package, and
+  environment variables.
+
+## llama.cpp
+
+- A **preset** is one `llama-server` command: model file (and vision projector), network,
+  context and KV cache, engram on the SSD, MTP speculative decoding, sampling, extra arguments.
+  The page shows the exact command. **Save & restart server** saves it, makes it the default and
+  (re)starts the server.
+- The server runs detached, logs to `~/Library/Logs/llama-server.log`, and keeps running when the
+  manager quits. A llama-server started from a terminal is detected too, and the page tells you
+  when it runs a different command than the preset.
+- **Benchmark** sends the same prompt twice and records generation speed, prompt speed and MTP
+  draft acceptance, so presets can be compared (for example MTP depth 1 against 2).
+- **One engine at a time** (Settings, on by default): starting llama.cpp unloads Ollama's models,
+  and loading an Ollama model stops llama.cpp, so two big models never share memory.
+- The program is found on your PATH, in Homebrew or in `~/llama.cpp/build/bin`; set
+  **llama-server program** in Settings if yours is elsewhere.
+
+## Models and tuned presets
+
+**Tuned preset** (GGUF files) and **Run in llama.cpp** (Ollama models) read the model file's
+header and build a preset for this Mac:
+
+- **Context**: the largest step that fits in the GPU's share of memory next to the weights,
+  counting only the layers that keep a cache (Qwen3.5/4 hybrids cache 1 layer in 4; sliding-window
+  layers cache only their window). A mixture-of-experts file bigger than the GPU share still runs,
+  because macOS pages experts in from the SSD; its context then stays at 64k.
+- **Engram** (`per_layer_token_embd`, Qwen4): kept on the SSD with mmap and lazy loading.
+- **MTP head**: speculative decoding on, depth 2.
+- **Vision**: a projector (`mmproj`) in the same folder, or Ollama's, is attached.
+- **Sampling**: the values the model's makers put in the file, or Ollama's own settings for that
+  model.
+
+Ollama models in GGUF format run in llama.cpp straight from Ollama's storage, with no copy.
+Models Ollama stores as MLX/safetensors can't: the Models page marks them.
+
+## Start at login and the watchdog
+
+- **Open at login** installs `~/Library/LaunchAgents/local.brumesse.plist`, which opens the
+  app hidden (menu bar only) when you log in.
+- **Run Start all when the manager opens** then starts everything ticked under **“Start all”
+  starts** (Ollama, the Ollama model, llama.cpp, the gateway, the desktop app). With one engine at
+  a time on and both the Ollama model and llama.cpp ticked, llama.cpp wins.
+- **Watchdog**: if llama.cpp stops without you stopping it, the manager restarts it, up to 3
+  times in 10 minutes. It never restarts a server you stopped.
+
+## What Apply does
+
+- Writes the Hermes model settings with `hermes config set`: provider, base URL, model, context,
+  and the compaction threshold. With **Hermes uses → an endpoint**, the base URL is that endpoint.
+- Sets the Ollama environment with `launchctl setenv` (flash attention, KV cache type,
+  keep-alive, parallel requests, max loaded models) and restarts Ollama only when a setting that
+  needs it changed, then loads the model at the configured context.
+- Restarts the gateway if the Hermes config changed.
+- The GPU memory share (`iogpu.wired_limit_mb`) needs your password, so it has its own button.
+  macOS resets it on reboot; **Start all** sets it again.
+
+**Keep model loaded for** `forever` keeps the Ollama model in memory. The manager also writes the
+context into the Ollama app's own settings, because Ollama's OpenAI endpoint ignores the context
+Hermes asks for. Context is capped at the model's own maximum, so Hermes compacts before Ollama
+would silently drop the start of a conversation.
 
 ## Stay awake (lid closed)
 
-The **Stay awake** panel, the menu-bar item "Stay awake with lid closed", or
-`manager.py awake on|off` switch macOS `pmset disablesleep`. While it is on, the Mac doesn't sleep,
-even with the lid closed and nothing plugged in except power, so Hermes stays reachable over
-Telegram. The screen still turns off. The menu-bar icon becomes a sun while it's on. Notes:
-
-- It asks for your password each time you change it.
-- It **stays on after a restart** until you turn it off.
-- Keep the Mac plugged in, and don't put it in a bag while it's on: a closed MacBook that keeps
-  running can get hot.
+The Overview panel, the menu-bar item or `manager.py awake on|off` switch `pmset disablesleep`:
+the Mac keeps running with the lid closed so Hermes and the models stay reachable. It asks for your
+password, stays on after a restart until you turn it off, and the screen still turns off. Keep the
+Mac plugged in and out of a bag while it's on.
 
 ## When something else uses the Ollama port
 
-If another `ollama serve` (a test backend, for example) listens on `127.0.0.1:11434`, requests to
-that address reach it instead of the Ollama app, and that includes Hermes. The manager shows a
-warning banner, and it refuses to load or unload models so it never touches the other server.
-Start the other server on another port instead, for example
-`OLLAMA_HOST=127.0.0.1:11435 ollama serve`.
+If another `ollama serve` listens on `127.0.0.1:11434`, requests (Hermes included) reach it
+instead of the Ollama app. The manager shows a warning and won't load or unload models there.
+Run the other server on another port: `OLLAMA_HOST=127.0.0.1:11435 ollama serve`.
 
-The manager also caps the context at the model's own maximum. For example, `qwen3:8b` is capped
-at 40,960 even when the setting says 64k, so Hermes compacts before Ollama would silently cut off
-the start of the conversation.
+## Terminal
 
-The local web server only listens on 127.0.0.1, checks the Host header, and requires a per-run
-token. Other web pages can't control it.
+```bash
+python3 manager.py status            # what runs, memory, settings out of sync
+python3 manager.py up | down         # Start all / Stop all
+python3 manager.py start llama       # start|stop|restart ollama, model, llama, gateway, desktop
+python3 manager.py use "qwen4"       # run a llama.cpp preset and make it the default
+python3 manager.py llama-cmd qwen4   # print a preset's llama-server command
+python3 manager.py bench llama
+python3 manager.py login on|off
+python3 manager.py actions           # every action and whether a linked Mac may run it
+```
+
+## How it's built (and how to extend it)
+
+Python standard library only (macOS's `/usr/bin/python3` is enough), a plain HTML/CSS/JS window,
+and a small Swift app around it.
+
+```
+manager.py            entry point (terminal and the app)
+config.json           settings shared by your Macs; per-Mac values under machines.<LocalHostName>
+hm/
+  registry.py         actions and status cards, and which actions a linked Mac may run
+  config.py paths.py  settings layers, every file location
+  system.py           memory, GPU limit, stay awake, network addresses
+  ollama.py           Ollama: environment, models, load/unload, pull/delete, its cards and actions
+  llama.py            llama.cpp: presets, the server, benchmark, its card and actions
+  gguf.py library.py  reading GGUF headers; GGUF files, Ollama models and tuned presets
+  hermes.py           Hermes config, gateway and desktop
+  engines.py          one engine at a time
+  lifecycle.py        Apply, Start all, Stop all, start at login, watchdog
+  remote.py           runner (answers linked Macs) and links (the Macs this one controls)
+  clients.py          endpoints and client setup (Qwen Code, Hermes)
+  status.py server.py the status payload and the HTTP API
+ui/
+  index.html style.css  the window and its glass design
+  js/core.js js/main.js shared helpers, the sidebar, polling, the device switch
+  js/pages/*.js         one file per page
+app/main.swift        the macOS window (vibrancy) and menu-bar icon; build-app.sh builds it
+app/icon.png          the app icon, made by app/make_icon.py from app/icon-photo.jpg
+app/MenuIcon*.png     the menu-bar silhouette; ui/brand.png is the sidebar's copy of the icon
+hm/migrate.py         moves keys, links and the login item over from the old name, once
+```
+
+To add an engine (LM Studio, MLX, vLLM, …): write `hm/<engine>.py`, register a card with
+`@component("key", "Label", order)` and its actions with `@action("start:key", scope="engine")`
+(or `scope="system"` for anything a linked Mac must not do), and import it in `hm/server.py`. The
+Overview shows the card with Start, Restart and Stop, the terminal gets `start key`, and linked
+Macs get exactly the actions marked `engine`. A new page is one file in `ui/js/pages/` added to
+`PAGES` in `ui/js/main.js`.
+
+The window's server listens on 127.0.0.1 only, checks the Host header and needs a per-run token,
+so other web pages can't drive it.

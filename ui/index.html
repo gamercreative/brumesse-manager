@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="hm-token" content="__TOKEN__">
+<title>Brumesse</title>
+<link rel="stylesheet" href="/ui/style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar glass">
+    <div class="brand">
+      <img class="mark" src="/ui/brand.png" alt="">
+      <div><b>Brumesse</b><span id="brandSub">local models</span></div>
+    </div>
+    <div class="devices-switch">
+      <div class="label-sm">Controlling</div>
+      <div class="seg" id="deviceSeg"></div>
+    </div>
+    <nav class="nav" id="nav"></nav>
+    <div class="side-foot" id="sideFoot">Connecting…</div>
+  </aside>
+  <section class="main">
+    <header class="topbar">
+      <div>
+        <h1 id="pageTitle">Overview</h1>
+        <div class="sub" id="pageSub"></div>
+      </div>
+      <div class="spacer"></div>
+      <div class="btns" id="topActions"></div>
+    </header>
+    <div class="view" id="view"></div>
+  </section>
+</div>
+<div class="activity glass strong" id="activity">
+  <div class="bar" id="activityBar"></div>
+  <div class="body"><pre id="activityLog"></pre><div class="hist" id="activityHist"></div></div>
+</div>
+<div class="toasts" id="toasts"></div>
+<script type="module" src="/ui/js/main.js"></script>
+</body>
+</html>
