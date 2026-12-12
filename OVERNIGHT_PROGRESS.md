@@ -15,7 +15,14 @@ stdlib only, never delete/overwrite/commit config.json. Gate at the end of every
 
 ## Steps done
 
-- (none yet)
+1. Progress file created + committed (ecb08f0).
+2. Hygiene: `git rm -r _to_delete`, untracked .DS_Store, .gitignore rewritten with all required
+   entries, committed (0ef3859).
+3. `git rm --cached config.json` (file stays on disk, untouched); config.example.json created with
+   placeholder values only (machine "Your-Mac-LocalHostName", endpoint http://192.168.1.10:8080/v1,
+   model path ~/models/...); CONFIG_EXAMPLE_PATH added to hm/paths.py; load_config() now copies the
+   example to config.json when it is missing (verified in a temp sandbox; `manager.py status` still
+   exits 0).
 
 ## Decisions made
 
@@ -29,8 +36,5 @@ stdlib only, never delete/overwrite/commit config.json. Gate at the end of every
 
 ## Next step
 
-1. Initial progress file (this file) + commit.
-2. Hygiene: git rm -r _to_delete, untrack .DS_Store, rewrite .gitignore, commit.
-3. config.json untracked + config.example.json + CONFIG_EXAMPLE_PATH + load_config() fallback, commit.
-4. tests/ package (7 files, >=20 tests) + CI workflow, commit.
+4. tests/ package (tests/__init__.py + 6 test files, >=20 tests) + .github/workflows/tests.yml, commit.
 5. Run the gate, record the result, commit.

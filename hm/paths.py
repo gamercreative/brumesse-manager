@@ -4,6 +4,7 @@ import os
 HOME = os.path.expanduser("~")
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_PATH = os.path.join(PROJECT_DIR, "config.json")
+CONFIG_EXAMPLE_PATH = os.path.join(PROJECT_DIR, "config.example.json")
 UI_DIR = os.path.join(PROJECT_DIR, "ui")
 
 # Per-Mac state: never synced between Macs (keys, which preset runs, benchmark history).
