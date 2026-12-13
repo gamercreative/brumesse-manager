@@ -82,11 +82,15 @@ def write_json(path, data, private=False):
     """Atomic write; private files (keys) are readable by this user only."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-        f.write("\n")
-    if private:
-        os.chmod(tmp, 0o600)
+    if private:  # 0600 from creation, so the key is never world-readable even briefly
+        fd = os.open(tmp, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+    else:
+        with open(tmp, "w") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
     os.replace(tmp, path)
 
 

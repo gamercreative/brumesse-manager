@@ -24,6 +24,9 @@ from . import paths
 from .util import http_error_text, read_json, slug, write_json
 
 
+_REMOTE_LOCK = threading.Lock()  # serializes read-modify-write of remote.json across server threads
+
+
 def _load():
     return read_json(paths.REMOTE_PATH, {"runner_key": None, "links": []})
 
@@ -33,18 +36,20 @@ def _save(data):
 
 
 def runner_key(create=True):
-    data = _load()
-    if not data.get("runner_key") and create:
-        data["runner_key"] = secrets.token_urlsafe(24)
-        _save(data)
-    return data.get("runner_key")
+    with _REMOTE_LOCK:
+        data = _load()
+        if not data.get("runner_key") and create:
+            data["runner_key"] = secrets.token_urlsafe(24)
+            _save(data)
+        return data.get("runner_key")
 
 
 def new_runner_key():
-    data = _load()
-    data["runner_key"] = secrets.token_urlsafe(24)
-    _save(data)
-    return data["runner_key"]
+    with _REMOTE_LOCK:
+        data = _load()
+        data["runner_key"] = secrets.token_urlsafe(24)
+        _save(data)
+        return data["runner_key"]
 
 
 # ---------------------------------------------------------------- HMAC request signing
@@ -106,16 +111,20 @@ def verify(key, method, path, body, headers):
 # ---------------------------------------------------------------- the runner's listener
 
 _RUNNER = {"server": None, "port": None, "error": None, "clients": {}}
+_CLIENTS_LOCK = threading.Lock()  # guards _RUNNER["clients"], written by request handler threads
 
 
 def note_client(name, addr):
-    _RUNNER["clients"][name or addr] = {"addr": addr, "seen": time.time()}
+    with _CLIENTS_LOCK:
+        _RUNNER["clients"][name or addr] = {"addr": addr, "seen": time.time()}
 
 
 def runner_state():
+    with _CLIENTS_LOCK:
+        clients = dict(_RUNNER["clients"])
     return {"listening": bool(_RUNNER["server"]), "port": _RUNNER["port"], "error": _RUNNER["error"],
             "clients": [{"name": k, "addr": v["addr"], "seen_ago": int(time.time() - v["seen"])}
-                        for k, v in sorted(_RUNNER["clients"].items(), key=lambda kv: -kv[1]["seen"])][:8]}
+                        for k, v in sorted(clients.items(), key=lambda kv: -kv[1]["seen"])][:8]}
 
 
 def start_runner(handler_cls, port):
@@ -204,21 +213,23 @@ def hello(url, key, timeout=4):
 
 def add_link(url, key, name=None):
     url = normalize_url(url)
-    info = hello(url, key)
-    data = _load()
-    machine = info.get("machine") or name or url
-    link_id = slug(machine).lower()[:40]
-    data["links"] = [l for l in data.get("links", []) if l["id"] != link_id and l["url"] != url]
-    data["links"].append({"id": link_id, "name": name or machine, "machine": machine, "url": url, "key": key,
-                          "added": time.strftime("%Y-%m-%d")})
-    _save(data)
+    info = hello(url, key)  # network call first, never under the lock
+    with _REMOTE_LOCK:
+        data = _load()
+        machine = info.get("machine") or name or url
+        link_id = slug(machine).lower()[:40]
+        data["links"] = [l for l in data.get("links", []) if l["id"] != link_id and l["url"] != url]
+        data["links"].append({"id": link_id, "name": name or machine, "machine": machine, "url": url, "key": key,
+                              "added": time.strftime("%Y-%m-%d")})
+        _save(data)
     return dict(info, id=link_id)
 
 
 def remove_link(link_id):
-    data = _load()
-    data["links"] = [l for l in data.get("links", []) if l["id"] != link_id]
-    _save(data)
+    with _REMOTE_LOCK:
+        data = _load()
+        data["links"] = [l for l in data.get("links", []) if l["id"] != link_id]
+        _save(data)
 
 
 def proxy(link_id, method, path, body=None, timeout=20):
