@@ -1,14 +1,16 @@
 """Linking Macs: a runner (the Pro) and configurators (the Air).
 
 Standalone is the default: nothing listens on the network. Turn on "Let other Macs control this
-one" and the runner answers on runner_port (default 8766), but only to requests carrying its
-pairing key, and only for engine actions (start/stop/restart llama.cpp and Ollama, presets,
-loading and pulling models, benchmarks). System actions (passwords, the GPU limit, stay awake,
-Hermes config, deleting models, killing processes, login items) only work on the Mac itself.
+one" and the runner answers on runner_port (default 8766), but only to requests signed with its
+pairing key (HMAC-SHA256; the key itself never travels over the network), and only for engine
+actions (start/stop/restart llama.cpp and Ollama, presets, loading and pulling models,
+benchmarks). System actions (passwords, the GPU limit, stay awake, Hermes config, deleting
+models, killing processes, login items) only work on the Mac itself.
 
 A configurator stores the runner's address and key, and its window talks to the runner through
 its own manager (/api/link/<id>/...), so the key never reaches the web page.
 """
+import hashlib
 import hmac
 import secrets
 import threading
@@ -19,7 +21,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 from . import paths
-from .util import bearer, http_error_text, read_json, slug, write_json
+from .util import http_error_text, read_json, slug, write_json
 
 
 def _load():
@@ -45,9 +47,60 @@ def new_runner_key():
     return data["runner_key"]
 
 
-def key_ok(given):
-    key = runner_key(create=False)
-    return bool(key and given) and hmac.compare_digest(given.encode(), key.encode())
+# ---------------------------------------------------------------- HMAC request signing
+
+_NONCE_LOCK = threading.Lock()
+_NONCE_SEEN = {}  # nonce -> when we saw it; stops a captured request being replayed
+
+
+def _canonical(method, path, ts, nonce, body):
+    return "%s\n%s\n%s\n%s\n%s" % (method.upper(), path, ts, nonce, hashlib.sha256(body or b"").hexdigest())
+
+
+def _key_bytes(key):
+    if isinstance(key, bytes):
+        return key
+    return (key or "").encode("utf-8")
+
+
+def sign(key, method, path, body=None):
+    """Headers proving the request comes from someone holding `key` — the key itself never leaves."""
+    ts = str(int(time.time()))
+    nonce = secrets.token_hex(16)
+    sig = hmac.new(_key_bytes(key), _canonical(method, path, ts, nonce, body).encode("utf-8"),
+                   hashlib.sha256).hexdigest()
+    return {"X-HM-Timestamp": ts, "X-HM-Nonce": nonce, "X-HM-Signature": sig}
+
+
+def verify(key, method, path, body, headers):
+    """Check signed headers. Returns (ok, reason); reason is one of: missing signature,
+    expired, replayed, bad signature ("" when ok)."""
+    now = time.time()
+    with _NONCE_LOCK:  # prune on every call, whatever the outcome
+        for old in [k for k, t in _NONCE_SEEN.items() if now - t > 120]:
+            del _NONCE_SEEN[old]
+        while len(_NONCE_SEEN) >= 10000:
+            del _NONCE_SEEN[min(_NONCE_SEEN, key=_NONCE_SEEN.get)]
+    ts = headers.get("X-HM-Timestamp") or ""
+    nonce = headers.get("X-HM-Nonce") or ""
+    sig = headers.get("X-HM-Signature") or ""
+    if not (ts and nonce and sig):
+        return False, "missing signature"
+    try:
+        when = int(ts)
+    except ValueError:
+        return False, "bad signature"
+    if abs(now - when) > 60:
+        return False, "expired"
+    expected = hmac.new(_key_bytes(key), _canonical(method, path, ts, nonce, body).encode("utf-8"),
+                        hashlib.sha256).hexdigest()
+    with _NONCE_LOCK:
+        if nonce in _NONCE_SEEN:
+            return False, "replayed"
+        _NONCE_SEEN[nonce] = now
+    if not hmac.compare_digest(sig, expected):
+        return False, "bad signature"
+    return True, ""
 
 
 # ---------------------------------------------------------------- the runner's listener
@@ -123,13 +176,24 @@ def normalize_url(url, port=8766):
 
 def hello(url, key, timeout=4):
     t0 = time.time()
-    req = urllib.request.Request(url + "/api/hello", headers=dict(bearer(key), **{"X-HM-Client": _client_name()}))
+    headers = {"X-HM-Client": _client_name()}
+    headers.update(sign(key, "GET", "/api/hello", None))
+    req = urllib.request.Request(url + "/api/hello", headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             import json
             data = json.loads(r.read().decode() or "{}")
     except urllib.error.HTTPError as e:
-        if e.code in (401, 403):
+        if e.code == 401:
+            import json
+            try:
+                info = json.loads(e.read().decode() or "{}")
+            except ValueError:
+                info = {}
+            if info.get("auth") == "hmac-v1":
+                raise RuntimeError("The other Mac rejected the pairing key.")
+            raise RuntimeError("The other Mac must be updated to the same Brumesse version.")
+        if e.code == 403:
             raise RuntimeError("The other Mac rejected the pairing key.")
         raise RuntimeError(http_error_text(e))
     except Exception as e:
@@ -162,9 +226,10 @@ def proxy(link_id, method, path, body=None, timeout=20):
     l = get_link(link_id)
     if not l:
         return 404, b'{"error": "no linked Mac with that id"}', "application/json"
+    headers = {"Content-Type": "application/json", "X-HM-Client": _client_name()}
+    headers.update(sign(l["key"], method, path, body))
     req = urllib.request.Request(l["url"] + path, data=body if method == "POST" else None, method=method,
-                                 headers=dict(bearer(l["key"]), **{"Content-Type": "application/json",
-                                                                    "X-HM-Client": _client_name()}))
+                                 headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, r.read(), r.headers.get("Content-Type", "application/json")

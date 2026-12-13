@@ -55,7 +55,8 @@ def _start_job(name, fn, label=None):
 
 @route("GET", "/api/hello", remote_ok=True)
 def r_hello(req):
-    return {"machine": machine_name(), "version": VERSION, "mac": system.mac_info(), "remote": req.remote}
+    return {"machine": machine_name(), "version": VERSION, "mac": system.mac_info(), "remote": req.remote,
+            "auth": "hmac-v1"}
 
 
 @route("GET", "/api/status", remote_ok=True)
@@ -358,13 +359,23 @@ class _Base(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def body_json(self):
-        n = int(self.headers.get("Content-Length") or 0)
+    def read_body(self):
+        """Read the request body exactly once. A negative or non-numeric Content-Length is a 400,
+        not a read-until-EOF that would block the handler."""
+        try:
+            n = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            raise ValueError("bad content-length")
+        if n < 0:
+            raise ValueError("bad content-length")
         if n > 2_000_000:
             raise ValueError("request too large")
-        return json.loads(self.rfile.read(n) or b"{}") if n else {}
+        return self.rfile.read(n) if n else b""
 
-    def dispatch(self, method, client=None):
+    def body_json(self, raw):
+        return json.loads(raw or b"{}")
+
+    def dispatch(self, method, client=None, raw=None):
         url = urllib.parse.urlparse(self.path)
         entry = ROUTES.get((method, url.path))
         if not entry:
@@ -373,7 +384,7 @@ class _Base(BaseHTTPRequestHandler):
         if self.remote_call and not remote_ok:
             return self.send(403, {"error": "That can only be done on the Mac itself."})
         try:
-            body = self.body_json() if method == "POST" else {}
+            body = self.body_json(self.read_body() if raw is None else raw) if method == "POST" else {}
         except ValueError:
             return self.send(400, {"error": "bad json"})
         req = Request(method, url.path, urllib.parse.parse_qs(url.query), body, self.remote_call, client)
@@ -446,25 +457,25 @@ class LocalHandler(_Base):
 class RunnerHandler(_Base):
     remote_call = True
 
-    def _auth(self):
-        given = (self.headers.get("Authorization") or "").replace("Bearer ", "", 1).strip()
-        if not remote.key_ok(given):
+    def _handle(self, method):
+        try:
+            raw = self.read_body()
+        except ValueError:
+            return self.send(400, {"error": "bad json"})
+        ok, reason = remote.verify(remote.runner_key(create=False), method, self.path, raw, self.headers)
+        if not ok:
             time.sleep(0.4)  # slow down guessing
-            self.send(401, {"error": "wrong or missing pairing key"})
-            return None
+            self.send(401, {"error": reason, "auth": "hmac-v1"})
+            return
         client = (self.headers.get("X-HM-Client") or "")[:60]
         remote.note_client(client, self.client_address[0])
-        return client or self.client_address[0]
+        self.dispatch(method, client or self.client_address[0], raw)
 
     def do_GET(self):
-        client = self._auth()
-        if client:
-            self.dispatch("GET", client)
+        self._handle("GET")
 
     def do_POST(self):
-        client = self._auth()
-        if client:
-            self.dispatch("POST", client)
+        self._handle("POST")
 
 
 def serve(port, open_browser=False, background=True):
