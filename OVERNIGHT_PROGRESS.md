@@ -26,6 +26,11 @@ stdlib only, never delete/overwrite/commit config.json. Gate at the end of every
 4. Phase 2 (HMAC signing, branch ai/phase2-hmac-metrics): pairing key replaced by HMAC-SHA256 request
    signing — remote.sign/verify (60s window, nonce replay guard), RunnerHandler verifies once per
    request with 0.4s throttle + 401 {"auth": "hmac-v1"}, VERSION 2.1 → 2.2 (2dae3aa).
+5. Phase 3 (thread-safety): `_REMOTE_LOCK` serializes all read-modify-write of remote.json
+   (runner_key/new_runner_key/add_link/remove_link, hello() kept outside the lock), `_CLIENTS_LOCK`
+   guards `_RUNNER["clients"]` (write in note_client, copy-under-lock in runner_state), and
+   write_json(private=True) creates the temp file with 0600 from the start via os.open instead of
+   chmod-after-write; verified with a 20-thread concurrent add/remove check (994f5f8).
 
 ## Decisions made
 
