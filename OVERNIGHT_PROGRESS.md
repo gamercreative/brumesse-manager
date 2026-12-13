@@ -39,6 +39,12 @@ stdlib only, never delete/overwrite/commit config.json. Gate at the end of every
    package under modules/ once via importlib+pkgutil (failures logged to stderr and skipped),
    MODULE contract documented in modules/README.md; server.py and cli.py call load_all() after
    imports, status cards unchanged (9a424a8).
+8. Phase 6 (backend-driven sidebar): server.py GET /api/pages returns BUILTIN_PAGES (same keys/
+   labels/icons/order as main.js PAGES) followed by module pages from modules.loaded() sorted by
+   order; LocalHandler serves /modules/<key>/ui/<file> token-free with serve_ui's realpath
+   containment (../ and absolute paths -> 404); main.js loadPages() fetches /api/pages at startup,
+   maps built-ins by id, dynamic-imports module scripts, falls back to the hard-coded list on any
+   failure so the sidebar is never empty (verified live with a throwaway module).
 
 ## Decisions made
 
