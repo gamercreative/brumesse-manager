@@ -1,5 +1,7 @@
 """The Mac itself: memory, GPU memory limit, stay-awake mode, network addresses."""
 import re
+import sys
+import time
 
 from .config import settings
 from .registry import action
@@ -41,6 +43,79 @@ def memory_info():
         "swap_used_mb": float(used.group(1)) if used else None,
         "gpu_limit_mb": gpu_limit_mb(),
     }
+
+
+# ---------------------------------------------------------------- live metrics (macOS only)
+
+def memory_pressure():
+    """System memory pressure as macOS reports it: "normal", "warning" or "critical"."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        code, out = run(["sysctl", "-n", "kern.memorystatus_vm_pressure_level"], timeout=5)
+        return {1: "normal", 2: "warning", 4: "critical"}.get(int(out.strip())) if code == 0 else None
+    except Exception:
+        return None
+
+
+def _swap_mb(text):
+    """{"total_mb", "used_mb"} from `sysctl vm.swapusage` text; None if it does not parse."""
+    vals = {}
+    for key, num, unit in re.findall(r"(total|used)\s*=\s*([\d.]+)([KMGT])B?", text or ""):
+        vals[key] = float(num) * {"K": 1 / 1024, "M": 1.0, "G": 1024.0, "T": 1024 * 1024}[unit]
+    return {"total_mb": vals.get("total"), "used_mb": vals.get("used")} if vals else None
+
+
+def swap():
+    """Swap space in use, in megabytes."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        code, out = run(["sysctl", "-n", "vm.swapusage"], timeout=5)
+        return _swap_mb(out) if code == 0 else None
+    except Exception:
+        return None
+
+
+_SWAP_LAST = None  # (monotonic time, swapins, swapouts) of the previous swap_rate() call
+
+
+def swap_rate():
+    """Swapins and swapouts per second since the previous call; None the first time."""
+    global _SWAP_LAST
+    if sys.platform != "darwin":
+        return None
+    try:
+        code, out = run(["vm_stat"], timeout=5)
+        if code != 0:
+            return None
+        counts = {}
+        for name in ("Swapins", "Swapouts"):
+            m = re.search(r"^%s:\s+(\d+)" % name, out, re.M)
+            counts[name.lower()] = int(m.group(1)) if m else 0
+        now = time.monotonic()
+        last, _SWAP_LAST = _SWAP_LAST, (now, counts["swapins"], counts["swapouts"])
+        if last is None or now <= last[0]:
+            return None
+        dt = now - last[0]
+        return {"in_per_s": round((counts["swapins"] - last[1]) / dt, 1),
+                "out_per_s": round((counts["swapouts"] - last[2]) / dt, 1)}
+    except Exception:
+        return None
+
+
+def thermal():
+    """Thermal state from `pmset -g therm`: "nominal" or the warning level macOS reports."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        code, out = run(["pmset", "-g", "therm"], timeout=5)
+        if code != 0:
+            return None
+        m = re.search(r"[Tt]hermal (?:warning|pressure) level\s*:?\s*(\d+)", out)
+        return "thermal warning level %s" % m.group(1) if m else "nominal"
+    except Exception:
+        return None
 
 
 def wanted_gpu_mb(s=None):
