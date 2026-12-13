@@ -45,6 +45,10 @@ stdlib only, never delete/overwrite/commit config.json. Gate at the end of every
    containment (../ and absolute paths -> 404); main.js loadPages() fetches /api/pages at startup,
    maps built-ins by id, dynamic-imports module scripts, falls back to the hard-coded list on any
    failure so the sidebar is never empty (verified live with a throwaway module).
+9. Phase 7 (watchdog hooks): component()/Component accept optional watch(settings, log); every
+   watchdog pass runs each component's watch hook in its own try/except (failures noted to
+   LLAMA_LOG, never stop the watchdog), so modules join the watchdog without editing lifecycle.py
+   (1e4bc72).
 
 ## Decisions made
 
