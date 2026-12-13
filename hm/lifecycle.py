@@ -6,7 +6,7 @@ import time
 from . import hermes, llama, ollama, paths, system
 from .config import settings
 from .jobs import JOB
-from .registry import action
+from .registry import COMPONENTS, action
 from .util import run, stamp
 
 
@@ -140,10 +140,24 @@ def _note(msg):
         pass
 
 
+def _run_watches(s):
+    """Call every component's optional watch(settings, log) hook; one failing hook
+    is logged and skipped so it can't stop the watchdog or the other hooks."""
+    for c in COMPONENTS:
+        fn = getattr(c, "watch", None)
+        if fn is None:
+            continue
+        try:
+            fn(s, JOB.log)
+        except Exception as e:
+            _note("watch hook of %s failed: %s" % (c.key, e))
+
+
 def watchdog_tick():
     s = settings()
     if not s.get("watchdog"):
         return
+    _run_watches(s)
     st = llama.load_state()
     if not st.get("want") or st.get("gave_up") or JOB.running or llama.procs():
         return
