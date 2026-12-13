@@ -17,12 +17,14 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # Importing the engines registers their cards and actions.
-from . import bench, clients, fans, hermes, lifecycle, library, llama, ollama, paths, processes, registry, remote, system
+from . import bench, clients, fans, hermes, lifecycle, library, llama, modules, ollama, paths, processes, registry, remote, system
 from . import VERSION
 from .config import machine_name, save_settings, settings
 from .jobs import JOB
 from .status import status
 from .util import tail
+
+modules.load_all()  # drop-in modules/ packages register their cards and actions too
 
 TOKEN = secrets.token_urlsafe(24)
 ALLOWED_HOSTS = set()
