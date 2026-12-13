@@ -31,6 +31,10 @@ stdlib only, never delete/overwrite/commit config.json. Gate at the end of every
    guards `_RUNNER["clients"]` (write in note_client, copy-under-lock in runner_state), and
    write_json(private=True) creates the temp file with 0600 from the start via os.open instead of
    chmod-after-write; verified with a 20-thread concurrent add/remove check (994f5f8).
+6. Phase 4 (live metrics): system.memory_pressure/swap/swap_rate/thermal (macOS only, never sudo,
+   None on any error) + llama.slots() (2s timeout, None on 404/501/error), exposed as
+   status()["metrics"] without touching existing keys or the UI; one-off parser check script passed
+   16/16 against real + sample outputs, `manager.py status` runs (9ebb9ed).
 
 ## Decisions made
 
