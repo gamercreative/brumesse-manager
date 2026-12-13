@@ -22,3 +22,7 @@ While importing, register status cards with `hm.registry.component(...)` and
 actions with `hm.registry.action(...)` — the rest of the app picks them up.
 A module that raises on import is logged to stderr and skipped; it never stops
 the app.
+
+To disable a module without deleting it, rename its folder so it starts with
+an underscore (e.g. `fleet` → `_fleet`); folders with a leading underscore are
+never imported.

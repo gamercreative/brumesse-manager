@@ -34,8 +34,8 @@ def load_all():
     if paths.PROJECT_DIR not in sys.path:
         sys.path.insert(0, paths.PROJECT_DIR)
     for info in pkgutil.iter_modules([MODULES_DIR]):
-        if not info.ispkg:
-            continue
+        if not info.ispkg or info.name.startswith("_"):
+            continue  # "_" prefix disables a module without deleting it
         name = "modules.%s" % info.name
         try:
             mod = importlib.import_module(name)
