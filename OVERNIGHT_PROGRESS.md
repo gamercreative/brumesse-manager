@@ -23,6 +23,9 @@ stdlib only, never delete/overwrite/commit config.json. Gate at the end of every
    model path ~/models/...); CONFIG_EXAMPLE_PATH added to hm/paths.py; load_config() now copies the
    example to config.json when it is missing (verified in a temp sandbox; `manager.py status` still
    exits 0).
+4. Phase 2 (HMAC signing, branch ai/phase2-hmac-metrics): pairing key replaced by HMAC-SHA256 request
+   signing — remote.sign/verify (60s window, nonce replay guard), RunnerHandler verifies once per
+   request with 0.4s throttle + 401 {"auth": "hmac-v1"}, VERSION 2.1 → 2.2 (2dae3aa).
 
 ## Decisions made
 
