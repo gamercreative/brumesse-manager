@@ -35,6 +35,10 @@ stdlib only, never delete/overwrite/commit config.json. Gate at the end of every
    None on any error) + llama.slots() (2s timeout, None on 404/501/error), exposed as
    status()["metrics"] without touching existing keys or the UI; one-off parser check script passed
    16/16 against real + sample outputs, `manager.py status` runs (9ebb9ed).
+7. Module loader (branch ai/phase3-module-loader): hm/modules.py load_all()/loaded() imports every
+   package under modules/ once via importlib+pkgutil (failures logged to stderr and skipped),
+   MODULE contract documented in modules/README.md; server.py and cli.py call load_all() after
+   imports, status cards unchanged (9a424a8).
 
 ## Decisions made
 
