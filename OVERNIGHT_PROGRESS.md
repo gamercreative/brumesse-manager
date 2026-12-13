@@ -8,8 +8,8 @@ stdlib only, never delete/overwrite/commit config.json. Gate at the end of every
 
 ## Current state
 
-- Phase: 1 (tests + hygiene)
-- Branch: ai/phase1-tests-hygiene (from main @ 68b8c75)
+- Phase: complete — all recorded phases done; run summarised in OVERNIGHT_REPORT.md
+- Branch: ai/phase4-new-modules (latest; each phase branched from the previous one, nothing merged)
 - Environment: python3 = 3.9.6 (/usr/bin/python3), node v26.15.0 available.
 - Baseline: `python3 manager.py status` passes before any changes.
 
@@ -49,6 +49,14 @@ stdlib only, never delete/overwrite/commit config.json. Gate at the end of every
    watchdog pass runs each component's watch hook in its own try/except (failures noted to
    LLAMA_LOG, never stop the watchdog), so modules join the watchdog without editing lifecycle.py
    (1e4bc72).
+10. Phase 4-new-modules (Fleet, branch ai/phase4-new-modules): read-only modules/fleet — Overview
+    card listing each remote.links() entry's reachability + engine (remote.proxy /api/status,
+    timeout 2, cached 20 s per link, missing:true so overview.js shows no buttons, no actions
+    registered) plus a Fleet page (MODULE page icon "devices", served as /modules/fleet/ui/fleet.js
+    through the phase-6 sidebar); hm/modules.py now skips `_`-prefixed packages so a module can be
+    disabled by renaming (documented in modules/README.md). Checks: node --check fleet.js,
+    compileall, `manager.py status` shows "Fleet ○ 0/1 up: … (http 401)", rename to _fleet_off
+    removes the card and renaming back restores it (83cfc28).
 
 ## Decisions made
 
@@ -62,5 +70,5 @@ stdlib only, never delete/overwrite/commit config.json. Gate at the end of every
 
 ## Next step
 
-4. tests/ package (tests/__init__.py + 6 test files, >=20 tests) + .github/workflows/tests.yml, commit.
-5. Run the gate, record the result, commit.
+- none recorded. The originally planned tests/ package + .github/workflows/tests.yml were never
+  built (skipped); see OVERNIGHT_REPORT.md "Skipped" for details.
