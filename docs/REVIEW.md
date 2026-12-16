@@ -50,6 +50,14 @@ VERIFICATION_REPORT.md means compileall, `node --check` and hand-run smoke scrip
 | 12 | Fleet module (Overview card + page) | **no** | **Drop.** The page never loads: `fleet.js` imports `"../core.js"`, which resolves to `/modules/fleet/core.js` and 404s (seen in the browser console). The card does network I/O inside `status()`: a dead link adds up to 2 s to an Overview poll every 20 s, and a linked machine viewing this one would trigger the probes too. It abuses `missing: true` to hide buttons. The device switcher already shows which links answer. Phase E's proof table panel will cover "linked machines" properly. |
 | 13 | `OVERNIGHT_PROGRESS.md`, `OVERNIGHT_REPORT.md`, `VERIFICATION_REPORT.md` at the repo root | n/a | **Drop.** Run logs, not docs, and they claim the Fleet page works. This file replaces them. |
 
+## Found on the way (older than the overnight run)
+
+`util.write_json` always wrote through `<file>.tmp`, so two saves at the same moment (two
+windows, or a save racing the runner noting a client) renamed each other's temp file away and
+one save failed with `FileNotFoundError`. `~/Library/Logs/Brumesse.log` shows it on 2.1 for both
+`config.json` and `remote.json`: settings changes were silently lost. Fixed with a unique temp
+file per write; `tests/test_util.py` reproduces it.
+
 ## Lost settings (needs your attention on the Pro)
 
 `config.json` was tracked and shared between the Macs through git. Commit 7e2aa00 untracks it.
