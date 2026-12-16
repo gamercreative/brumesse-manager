@@ -61,33 +61,6 @@ def r_hello(req):
             "auth": "hmac-v1"}
 
 
-# The built-in sidebar pages, in the order main.js has always shown them.
-BUILTIN_PAGES = [
-    {"id": "overview", "title": "Overview", "icon": "grid", "scope": "target"},
-    {"id": "llama", "title": "llama.cpp", "icon": "chip", "scope": "target"},
-    {"id": "models", "title": "Models", "icon": "cube", "scope": "target", "interval": 10000},
-    {"id": "bench", "title": "Benchmark", "icon": "gauge", "scope": "target", "interval": 4000},
-    {"id": "fans", "title": "Fans", "icon": "fan", "scope": "target"},
-    {"id": "clients", "title": "Clients", "icon": "plug", "scope": "local"},
-    {"id": "devices", "title": "Devices", "icon": "devices", "scope": "local"},
-    {"id": "settings", "title": "Settings", "icon": "sliders", "scope": "local"},
-    {"id": "logs", "title": "Logs", "icon": "logs", "scope": "target", "interval": 3000},
-]
-
-
-@route("GET", "/api/pages", remote_ok=True)
-def r_pages(req):
-    pages = [dict(p) for p in BUILTIN_PAGES]
-    for m in modules.loaded():
-        pg = m.get("page")
-        if not isinstance(pg, dict) or not pg.get("script"):
-            continue
-        pages.append({"id": "module:" + m["key"], "title": pg.get("label") or m.get("label") or m["key"],
-                      "icon": pg.get("icon") or "grid", "scope": "local",
-                      "module": m["key"], "script": pg["script"]})
-    return pages
-
-
 @route("GET", "/api/status", remote_ok=True)
 def r_status(req):
     return status(remote_view=req.remote)
@@ -454,28 +427,12 @@ class LocalHandler(_Base):
             os.path.splitext(full)[1]) or mimetypes.guess_type(full)[0] or "application/octet-stream"
         self.send(200, data, ctype + ("; charset=utf-8" if ctype.startswith("text") else ""))
 
-    def serve_module_ui(self, path):
-        m = re.match(r"^/modules/([a-z0-9._-]+)/ui/(.+)$", path)
-        if not m:
-            return self.send(404, {"error": "not found"})
-        root = os.path.realpath(os.path.join(modules.MODULES_DIR, m.group(1), "ui"))
-        full = os.path.realpath(os.path.join(root, m.group(2)))
-        if not full.startswith(root + os.sep) or not os.path.isfile(full):
-            return self.send(404, {"error": "not found"})
-        with open(full, "rb") as f:
-            data = f.read()
-        ctype = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml"}.get(
-            os.path.splitext(full)[1]) or mimetypes.guess_type(full)[0] or "application/octet-stream"
-        self.send(200, data, ctype + ("; charset=utf-8" if ctype.startswith("text") else ""))
-
     def do_GET(self):
         if not self._host_ok():
             return
         path = urllib.parse.urlparse(self.path).path
         if path in ("/", "/index.html") or path.startswith("/ui/"):
             return self.serve_ui(path)
-        if path.startswith("/modules/"):
-            return self.serve_module_ui(path)
         if not self._token_ok():
             return
         if path.startswith("/api/link/"):

@@ -1,7 +1,7 @@
 """Terminal commands (same engine as the window)."""
 import sys
 
-from . import jobs, llama, modules, processes, registry, server  # noqa: F401  (server registers everything)
+from . import jobs, llama, processes, registry, server  # noqa: F401  (server registers everything)
 from .config import settings
 from .status import status
 
@@ -27,7 +27,6 @@ USAGE = """Brumesse: run and watch the local model stack on this Mac.
 
 
 def print_status():
-    modules.load_all()  # idempotent; module cards exist before we list them
     st = status()
     m = st["memory"]
     print("Machine: %s   RAM %d GB   free %s%%   swap %s MB" % (

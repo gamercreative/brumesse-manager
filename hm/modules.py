@@ -2,8 +2,7 @@
 
 A module's __init__.py defines
 
-    MODULE = {"key": str, "label": str, "order": int,
-              "page": {"label": str, "icon": str, "script": str}}   # optional
+    MODULE = {"key": str, "label": str, "order": int}
 
 and registers its cards and actions through hm.registry while it imports.
 load_all() imports each package once; a module that fails to import is logged

@@ -10,11 +10,6 @@ MODULE = {
     "key": "unique-id",        # required, str
     "label": "Display name",   # required, str
     "order": 50,               # required, int — where it sorts among modules
-    "page": {                  # optional: an extra UI page
-        "label": "Page title",
-        "icon": "icon-name",
-        "script": "page.js",
-    },
 }
 ```
 
@@ -24,5 +19,7 @@ A module that raises on import is logged to stderr and skipped; it never stops
 the app.
 
 To disable a module without deleting it, rename its folder so it starts with
-an underscore (e.g. `fleet` → `_fleet`); folders with a leading underscore are
+an underscore (e.g. `mymod` → `_mymod`); folders with a leading underscore are
 never imported.
+Modules send data only: no HTML or JavaScript. Pages come from the panels a module
+registers (see docs/ARCHITECTURE.md).

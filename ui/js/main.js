@@ -10,30 +10,9 @@ import devices from "./pages/devices.js";
 import settings from "./pages/settings.js";
 import logs from "./pages/logs.js";
 
-const BUILTIN_PAGES = [overview, llama, models, bench, fans, clients, devices, settings, logs];
-let PAGES = BUILTIN_PAGES.slice();
+const PAGES = [overview, llama, models, bench, fans, clients, devices, settings, logs];
 const native = new URLSearchParams(location.search).get("shell") === "glass";
 if (native) document.body.classList.add("native");
-
-// Sidebar comes from /api/pages: built-ins first, then module pages. On any
-// failure we keep the hard-coded list so the window is never empty.
-async function loadPages() {
-  let defs;
-  try { defs = await api("/api/pages"); } catch (e) { return; }
-  const pages = [];
-  for (const d of defs || []) {
-    if (d.module) {
-      try {
-        const mod = await import("/modules/" + d.module + "/ui/" + d.script);
-        if (mod.default && mod.default.mount) pages.push(mod.default);
-      } catch (e) { console.error("module page " + d.id + " failed to load:", e); }
-    } else {
-      const p = BUILTIN_PAGES.find((b) => b.id === d.id);
-      if (p) pages.push(p);
-    }
-  }
-  if (pages.length) PAGES = pages;
-}
 
 let page = null, pageTimer = null, lastFinished = null, remoteError = null, activityOpen = false;
 
@@ -168,11 +147,10 @@ document.addEventListener("click", (e) => {
 on("refresh", () => pollStatus());
 on("goto", (id) => showPage(id));
 
+buildNav();
 state.target = store.get("target", "local");
+showPage((location.hash || "#" + store.get("page", "overview")).slice(1));
 (async () => {
-  await loadPages();
-  buildNav();
-  showPage((location.hash || "#" + store.get("page", "overview")).slice(1));
   try { state.local = await api("/api/status", undefined, { local: true }); state.links = state.local.links || []; } catch (e) { /* retried below */ }
   if (isRemote() && !state.links.some((l) => l.id === state.target)) state.target = "local";
   renderDevices();
