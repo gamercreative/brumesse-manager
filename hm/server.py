@@ -21,8 +21,8 @@ from . import bench, clients, fans, hermes, lifecycle, library, llama, modules, 
 from . import VERSION
 from .config import machine_name, save_settings, settings
 from .jobs import JOB
+from .platform import P
 from .status import status
-from .util import tail
 
 modules.load_all()  # drop-in modules/ packages register their cards and actions too
 
@@ -114,7 +114,7 @@ def r_logs(req):
         return 404, {"error": "unknown log"}
     if req.remote and name not in paths.REMOTE_LOGS:
         return 403, {"error": "That log can only be read on the Mac itself."}
-    return {"name": name, "path": paths.LOGS[name], "text": tail(paths.LOGS[name], lines)}
+    return {"name": name, "path": paths.LOGS[name], "text": P.read_log(paths.LOGS[name], lines)}
 
 
 @route("GET", "/api/endpoints", remote_ok=True)
@@ -491,8 +491,7 @@ def serve(port, open_browser=False, background=True):
     if background:
         lifecycle.start_background()
     if open_browser:
-        import subprocess
-        subprocess.Popen(["open", url])
+        P.open_url(url)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

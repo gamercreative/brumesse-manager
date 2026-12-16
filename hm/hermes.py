@@ -7,18 +7,15 @@ own setup does.
 """
 import os
 import re
-import subprocess
 import time
 import urllib.parse
 
 from . import paths
 from .config import settings
+from .platform import P
 from .registry import action, component
 from .util import run
 
-GATEWAY_LABEL = "ai.hermes.gateway"
-DESKTOP_BUNDLE_ID = "com.nousresearch.hermes"
-RE_HERMES_DESKTOP = r"^[^ ]*/Hermes\.app/Contents/MacOS/Hermes( |$)"
 # provider names Hermes treats the same as "custom" (any OpenAI-compatible server)
 CUSTOM_ALIASES = {"custom", "ollama", "llamacpp", "llama.cpp", "lmstudio", "vllm"}
 
@@ -120,24 +117,18 @@ def apply_config(log):
     return changed
 
 
-# ---------------------------------------------------------------- gateway (launchd service)
+# ---------------------------------------------------------------- gateway (a launchd or systemd service)
 
 def gateway_state():
-    uid = os.getuid()
-    code, out = run(["launchctl", "print", "gui/%d/%s" % (uid, GATEWAY_LABEL)], timeout=10)
-    plist = os.path.join(paths.HOME, "Library/LaunchAgents/%s.plist" % GATEWAY_LABEL)
-    if code != 0:
-        return {"installed": os.path.exists(plist), "running": False, "pid": None}
-    pid = re.search(r"\bpid = (\d+)", out)
-    state = re.search(r"\bstate = (\w+)", out)
-    return {"installed": True, "running": bool(pid) and bool(state and state.group(1) == "running"),
-            "pid": int(pid.group(1)) if pid else None}
+    """Hermes installs and runs its gateway itself (`hermes gateway ...`); the platform only says
+    whether the OS service is installed and running."""
+    return P.service_state("hermes-gateway")
 
 
 def gateway_start(log, restart=False):
     gw = gateway_state()
     if not gw["installed"]:
-        log("Installing the gateway as a launchd service...")
+        log("Installing the gateway as a %s service..." % P.init_name)
         code, out = run([hermes_bin(), "gateway", "install"], timeout=180)
         if code != 0:
             raise RuntimeError(out)
@@ -168,20 +159,17 @@ def gateway_stop(log):
 # ---------------------------------------------------------------- desktop app
 
 def desktop_pid():
-    code, out = run(["pgrep", "-f", RE_HERMES_DESKTOP])
-    return int(out.split()[0]) if code == 0 and out else None
+    return P.service_state("hermes-desktop")["pid"]
 
 
 def desktop_start(log, restart=False):
-    from .ollama import ollama_bin
     if desktop_pid() and not restart:
         log("Hermes desktop is already open.")
         return
     if desktop_pid():
         desktop_stop(log)
     log("Opening Hermes desktop...")
-    subprocess.Popen([ollama_bin(), "launch", "hermes-desktop"], stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
+    P.service("hermes-desktop", "start", log=log)
     for _ in range(40):
         if desktop_pid():
             log("Hermes desktop is open.")
@@ -192,7 +180,7 @@ def desktop_start(log, restart=False):
 
 def desktop_stop(log):
     log("Closing Hermes desktop...")
-    run(["osascript", "-e", 'tell application id "%s" to quit' % DESKTOP_BUNDLE_ID], timeout=20)
+    P.service("hermes-desktop", "stop", log=log)
     for _ in range(20):
         if not desktop_pid():
             break
@@ -203,9 +191,11 @@ def desktop_stop(log):
 action("start:gateway", scope="engine", label="Start gateway")(lambda log: gateway_start(log))
 action("restart:gateway", scope="engine", label="Restart gateway")(lambda log: gateway_start(log, restart=True))
 action("stop:gateway", scope="engine", label="Stop gateway")(gateway_stop)
-action("start:desktop", scope="system", label="Open Hermes desktop")(lambda log: desktop_start(log))
-action("restart:desktop", scope="system", label="Restart Hermes desktop")(lambda log: desktop_start(log, restart=True))
-action("stop:desktop", scope="system", label="Close Hermes desktop")(desktop_stop)
+action("start:desktop", scope="system", label="Open Hermes desktop", needs="hermes_desktop")(
+    lambda log: desktop_start(log))
+action("restart:desktop", scope="system", label="Restart Hermes desktop", needs="hermes_desktop")(
+    lambda log: desktop_start(log, restart=True))
+action("stop:desktop", scope="system", label="Close Hermes desktop", needs="hermes_desktop")(desktop_stop)
 
 
 @component("gateway", "Hermes gateway", 40, icon="gateway")
@@ -219,7 +209,7 @@ def card_gateway(s):
             "missing": not installed()}
 
 
-@component("desktop", "Hermes desktop", 50, scope="system", icon="window")
+@component("desktop", "Hermes desktop", 50, scope="system", icon="window", needs="hermes_desktop")
 def card_desktop(s):
     pid = desktop_pid()
     return {"running": bool(pid), "detail": ("pid %s" % pid) if pid else "closed"}

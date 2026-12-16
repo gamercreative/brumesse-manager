@@ -1,10 +1,15 @@
 """Where engines plug in: status cards (components) and actions.
 
 scope says who may use an action:
-  "engine"  this Mac, or a linked Mac (the configurator) over the network
-  "system"  this Mac only: passwords, Hermes config, deleting files, login items, ...
+  "engine"  this machine, or a linked machine (the configurator) over the network
+  "system"  this machine only: passwords, Hermes config, deleting files, login items, ...
+
+needs names a platform feature (fans, gpu_limit, ...): without it nothing is registered, so the
+card, its buttons, the terminal command and the remote capability all disappear together.
 """
 import re
+
+from .platform import P
 
 ACTIONS = {}
 COMPONENTS = []
@@ -25,10 +30,11 @@ class Action(object):
         return rule is None or bool(rule.match(value or ""))
 
 
-def action(name, scope="system", arg=None, label=None):
+def action(name, scope="system", arg=None, label=None, needs=None):
     """Register fn(log) or, with arg, fn(log, value) as an action the window can run."""
     def wrap(fn):
-        ACTIONS[name] = Action(name, fn, scope, arg, label or name)
+        if not needs or needs in P.features:
+            ACTIONS[name] = Action(name, fn, scope, arg, label or name)
         return fn
     return wrap
 
@@ -47,10 +53,12 @@ class Component(object):
         self.key, self.label, self.order, self.scope, self.icon, self.status = key, label, order, scope, icon, status
 
 
-def component(key, label, order, scope="engine", icon=None):
+def component(key, label, order, scope="engine", icon=None, needs=None):
     """Register status(s) -> {"running": bool, "detail": str, ...} as an Overview card.
     The card's buttons run start:<key>, restart:<key> and stop:<key>."""
     def wrap(fn):
+        if needs and needs not in P.features:
+            return fn
         COMPONENTS[:] = [c for c in COMPONENTS if c.key != key]
         COMPONENTS.append(Component(key, label, order, scope, icon or key, fn))
         COMPONENTS.sort(key=lambda c: c.order)

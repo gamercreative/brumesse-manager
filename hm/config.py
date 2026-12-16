@@ -10,6 +10,7 @@ import os
 import sys
 
 from . import paths
+from .platform import P
 from .util import Cached, run, write_json
 
 DEFAULTS = {
@@ -46,12 +47,7 @@ DEFAULTS = {
 }
 
 
-def _machine_name():
-    code, out = run(["scutil", "--get", "LocalHostName"], timeout=5)
-    return out if code == 0 and out else os.uname().nodename.split(".")[0]
-
-
-machine_name = Cached(_machine_name, 300)
+machine_name = Cached(P.machine_name, 300)  # LocalHostName on macOS, the hostname elsewhere
 
 
 def _from_git():

@@ -6,7 +6,7 @@ import time
 
 from . import hermes, llama, ollama
 from .config import settings
-from .util import run
+from .platform import P
 
 PROTECTED_KINDS = {"manager"}
 ORDER = ["ollama-app", "ollama-server", "runner", "llama-server", "gateway", "hermes-desktop", "hermes-cli", "manager"]
@@ -16,20 +16,18 @@ def _kind(cmd):
     """Classify by the executable at the START of the command line, so a shell, grep or editor
     whose arguments mention these paths is never listed (or offered for killing)."""
     exe = cmd.split(" ", 1)[0]
-    if re.match(r"^/.*\.app/Contents/MacOS/(Brumesse|HermesManager)$", cmd) or (
-            re.search(r"[Pp]ython[0-9.]*$", exe) and re.search(r"^[^ ]+ [^ ]*manager\.py serve( |$)", cmd)):
+    for kind, rx in P.process_kinds:  # apps only this OS has (Ollama.app, Hermes.app, Brumesse.app)
+        if re.match(rx, cmd):
+            return kind
+    if re.search(r"[Pp]ython[0-9.]*$", exe) and re.search(r"^[^ ]+ [^ ]*manager\.py serve( |$)", cmd):
         return "manager"
-    if re.match(ollama.RE_OLLAMA_MAIN, cmd):
-        return "ollama-app"
     if re.match(r"^([^ ]*/)?ollama serve( |$)", cmd):
         return "ollama-server"
     if re.match(llama.RE_LLAMA_SERVER, cmd):
         return "llama-server"
     if re.match(r"^([^ ]*/)?ollama runner( |$)", cmd):
         return "runner"
-    if re.match(hermes.RE_HERMES_DESKTOP, cmd):
-        return "hermes-desktop"
-    hermes_proc = exe == "/usr/bin/osascript" or "/.hermes/" in exe
+    hermes_proc = exe in P.process_wrappers or "/.hermes/" in exe
     if hermes_proc and "gateway run" in cmd:
         return "gateway"
     if hermes_proc and ("hermes-agent/.hermes/bin/hermes" in cmd or "sys.exit(main())" in cmd):
@@ -44,7 +42,7 @@ def _hermes_args(cmd):
 
 def _parent_desc(procs, ppid):
     if ppid == 1:
-        return "detached or a background service (parent is launchd)"
+        return "detached or a background service (parent is %s)" % P.init_name
     p = procs.get(ppid)
     if not p:
         return "parent process %d" % ppid
@@ -57,13 +55,7 @@ def list_units(s=None):
     """Related processes grouped into units: a process whose parent is also related belongs to
     the parent's unit (gateway wrapper -> python -> gateway; Ollama app -> server -> runners)."""
     s = s or settings()
-    _, out = run(["ps", "-axww", "-o", "pid=,ppid=,etime=,rss=,command="], timeout=10)
-    procs = {}
-    for line in out.splitlines():
-        p = line.strip().split(None, 4)
-        if len(p) == 5 and p[0].isdigit():
-            procs[int(p[0])] = {"pid": int(p[0]), "ppid": int(p[1]), "uptime": p[2],
-                                "mem_mb": int(p[3]) // 1024 if p[3].isdigit() else 0, "cmd": p[4]}
+    procs = {p["pid"]: p for p in P.processes()}
     related = {pid: dict(p, kind=_kind(p["cmd"])) for pid, p in procs.items() if _kind(p["cmd"])}
 
     def root(pid):
@@ -73,12 +65,11 @@ def list_units(s=None):
 
     ports = {}
     if related:
-        _, lo = run(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-a", "-p", ",".join(str(p) for p in related)], timeout=10)
-        for line in lo.splitlines()[1:]:
-            c = line.split()
-            if len(c) >= 9 and c[1].isdigit() and c[8] not in ports.setdefault(int(c[1]), []):
-                ports[int(c[1])].append(c[8])
+        for r in P.listeners(pids=list(related)):
+            if r["pid"] is not None and r["address"] not in ports.setdefault(r["pid"], []):
+                ports[r["pid"]].append(r["address"])
     answering = ollama.api_server_pid(s)
+    managed_ollama = ollama.server_pid()
     gw = hermes.gateway_state()
     names = ollama.blob_names()
     lstate = llama.load_state()
@@ -104,7 +95,8 @@ def list_units(s=None):
         rp, kind, notes = related[r], u["kind"], []
         pids = [m["pid"] for m in u["members"]]
         title = {"ollama-app": "Ollama app",
-                 "ollama-server": "Ollama server (app)" if "Ollama.app" in rp["cmd"] else "Ollama server (standalone)",
+                 "ollama-server": "Ollama server (%s)" % P.service_labels.get("ollama", "managed")
+                 if r == managed_ollama else "Ollama server (standalone)",
                  "runner": "Model runner (no server)", "llama-server": "llama.cpp server",
                  "hermes-desktop": "Hermes desktop", "gateway": "Hermes gateway",
                  "hermes-cli": "Hermes CLI: hermes " + _hermes_args(rp["cmd"]),
@@ -122,7 +114,7 @@ def list_units(s=None):
         if answering in pids:
             notes.append("Hermes and the manager talk to this server (%s)" % s["ollama_api"])
         if kind == "gateway" and gw["pid"] in pids:
-            notes.append("launchd service: Stop uses `hermes gateway stop` so it isn't restarted")
+            notes.append("%s service: Stop uses `hermes gateway stop` so it isn't restarted" % P.init_name)
         if kind == "manager":
             notes.append("can't be stopped from here; quit the app instead")
         result.append({
@@ -130,6 +122,7 @@ def list_units(s=None):
             "mem_mb": sum(m["mem_mb"] for m in u["members"]),
             "ports": sorted({p for m in u["members"] for p in m["ports"]}),
             "serves_hermes": answering in pids, "protected": kind in PROTECTED_KINDS,
+            "managed": kind == "ollama-app" or (kind == "ollama-server" and r == managed_ollama),
             "notes": notes, "members": u["members"],
         })
     result.sort(key=lambda u: (ORDER.index(u["kind"]), u["id"]))
@@ -159,8 +152,8 @@ def stop_unit(log, unit_id, force=False):
         llama.save_state(want=False)  # stopped on purpose: the watchdog must not bring it back
     if not force:
         # Use each app's own clean shutdown where one exists.
-        if kind == "ollama-app" or unit["title"] == "Ollama server (app)":
-            ollama.stop(log)  # quitting the app stops its server; killing only the server makes the app respawn it
+        if unit["managed"]:
+            ollama.stop(log)  # the service's own stop: killing only the server makes the app or systemd respawn it
         elif kind == "gateway" and hermes.gateway_state()["pid"] in unit["pids"]:
             hermes.gateway_stop(log)
         elif kind == "hermes-desktop":
@@ -169,7 +162,7 @@ def stop_unit(log, unit_id, force=False):
             os.kill(unit_id, signal.SIGTERM)
     else:
         if kind == "gateway" and hermes.gateway_state()["running"]:
-            hermes.gateway_stop(log)  # otherwise launchd restarts it right away
+            hermes.gateway_stop(log)  # otherwise launchd or systemd restarts it right away
         for pid in reversed(unit["pids"]):  # children first
             if _alive(pid):
                 try:

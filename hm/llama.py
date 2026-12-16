@@ -9,15 +9,14 @@ import re
 import shlex
 import shutil
 import signal
-import subprocess
-import threading
 import time
 import urllib.error
 
 from . import paths
 from .config import machine_name, save_settings, settings
+from .platform import P
 from .registry import ARG_RULES, action, component
-from .util import get_json, read_json, run, tail, write_json
+from .util import get_json, read_json, tail, write_json
 
 # One preset = one llama-server command. Empty values mean "leave the flag out" (server default).
 PRESET_DEFAULTS = {
@@ -71,8 +70,8 @@ def binary(s=None):
     found = shutil.which("llama-server")
     if found:
         return found
-    for c in ("/opt/homebrew/bin/llama-server", os.path.join(paths.HOME, ".homebrew/bin/llama-server"),
-              os.path.join(paths.HOME, "llama.cpp/build/bin/llama-server"), "/usr/local/bin/llama-server"):
+    for d in P.paths["bin"] + [os.path.join(paths.HOME, "llama.cpp/build/bin")]:
+        c = os.path.join(d, "llama-server")
         if os.access(c, os.X_OK):
             return c
     return None
@@ -267,24 +266,16 @@ def delete_preset(name):
 # ---------------------------------------------------------------- the running server
 
 def procs():
-    _, out = run(["ps", "-axww", "-o", "pid=,rss=,etime=,command="], timeout=10)
-    rows = []
-    for line in out.splitlines():
-        c = line.strip().split(None, 3)
-        if len(c) == 4 and c[0].isdigit() and re.match(RE_LLAMA_SERVER, c[3]):
-            rows.append({"pid": int(c[0]), "mem_mb": int(c[1]) // 1024 if c[1].isdigit() else 0,
-                         "uptime": c[2], "cmd": c[3]})
-    return rows
+    return [{"pid": p["pid"], "mem_mb": p["mem_mb"], "uptime": p["uptime"], "cmd": p["cmd"]}
+            for p in P.processes() if re.match(RE_LLAMA_SERVER, p["cmd"])]
 
 
 def port_listeners(port):
-    _, out = run(["lsof", "-nP", "-iTCP:%d" % int(port), "-sTCP:LISTEN"], timeout=10)
     rows, seen = [], set()
-    for line in out.splitlines()[1:]:
-        c = line.split()
-        if len(c) >= 2 and c[1].isdigit() and c[1] not in seen:
-            seen.add(c[1])
-            rows.append({"pid": int(c[1]), "name": c[0]})
+    for r in P.listeners(port):
+        if r["pid"] not in seen:
+            seen.add(r["pid"])
+            rows.append({"pid": r["pid"], "name": r["name"]})
     return rows
 
 
@@ -447,29 +438,23 @@ def start(log, restart=False, name=None):
         stop(log, by_user=False)
     busy = port_listeners(p["port"])
     if busy:
-        raise RuntimeError("Port %d is already in use by %s (pid %d). Pick another port in the preset."
-                           % (p["port"], busy[0]["name"], busy[0]["pid"]))
+        raise RuntimeError("Port %d is already in use by %s (pid %s). Pick another port in the preset."
+                           % (p["port"], busy[0]["name"] or "another user's process", busy[0]["pid"] or "?"))
     engines.make_room_for_llama(log, s)
     os.makedirs(paths.LOG_DIR, exist_ok=True)
     with open(paths.LLAMA_LOG, "a") as f:
         f.write("\n=== started %s · preset %s\n=== %s\n\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), name,
                                                               display_cmd(args).replace("\n", " ")))
-    logf = open(paths.LLAMA_LOG, "a")
-    try:
-        proc = subprocess.Popen(args, stdout=logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                start_new_session=True, cwd=paths.HOME)
-    finally:
-        logf.close()
-    threading.Thread(target=proc.wait, daemon=True).start()  # reap it when it exits
-    save_state(pid=proc.pid, preset=name, started=time.time(), want=False)
-    _PROPS.pop(proc.pid, None)
-    log("Started llama-server (pid %d), preset %s. Loading %s..." % (proc.pid, name, os.path.basename(model)))
+    # Detached so restarting Brumesse never takes the model down (a systemd unit of its own on Linux).
+    pid = P.spawn("brumesse-llama", args, paths.LLAMA_LOG, cwd=paths.HOME)
+    save_state(pid=pid, preset=name, started=time.time(), want=False)
+    _PROPS.pop(pid, None)
+    log("Started llama-server (pid %d), preset %s. Loading %s..." % (pid, name, os.path.basename(model)))
     base = base_url(p["host"], p["port"])
     t0, said = time.time(), 0
     while time.time() - t0 < 900:
-        if proc.poll() is not None:
-            raise RuntimeError("llama-server exited with code %s. Last log lines:\n%s"
-                               % (proc.returncode, tail(paths.LLAMA_LOG, 12)))
+        if not _alive(pid):
+            raise RuntimeError("llama-server exited. Last log lines:\n%s" % tail(paths.LLAMA_LOG, 12))
         h = health(base, p["api_key"] or None)
         if h == "ready":
             save_state(want=True, gave_up=False)
