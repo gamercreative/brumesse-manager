@@ -16,7 +16,7 @@ The window is a translucent macOS window with a sidebar:
 | Models | GGUF files with what the file contains (context, MoE, engram, MTP, vision); Ollama models with Load, Use for Hermes, Run in llama.cpp, Pull, Delete |
 | Clients | every endpoint on this Mac and linked Macs, a reachability test, and setup for Qwen Code, Hermes, Continue and any app |
 | Devices | this Mac's addresses, “let other Macs control this one”, linked Macs, and what a linked Mac may do |
-| Settings | Ollama and Hermes, engines, startup (per Mac, stored in `config.json`) |
+| Settings | Ollama and Hermes, engines, startup (per machine, stored in `config.json`, see below) |
 | Logs | llama.cpp, Ollama, gateway, Hermes and manager logs |
 
 ## Setting up a Mac (once per Mac)
@@ -32,6 +32,15 @@ The window is a translucent macOS window with a sidebar:
 
 Closing the window keeps Brumesse in the menu bar (the silhouette icon, a sun while staying awake).
 **Quit** stops only the manager; models and servers keep running.
+
+## Where settings live
+
+`config.json` is kept outside the project folder, so `git pull` never touches it:
+`~/Library/Application Support/Brumesse/config.json` on macOS, `~/.config/brumesse/config.json`
+on Linux. The first start of 2.3 moves the old `config.json` from the project folder there (and
+renames the old one `config.json.moved`). If git already deleted it, the last committed copy is
+recovered from git history. The format is unchanged (`defaults` plus `machines.<name>`), so you
+can copy one machine's file to another.
 
 ## Linking Macs: runner and configurator
 
@@ -180,7 +189,7 @@ and a small Swift app around it.
 
 ```
 manager.py            entry point (terminal and the app)
-config.json           settings shared by your Macs; per-Mac values under machines.<LocalHostName>
+config.example.json   what config.json looks like; your settings live outside the repo (below)
 hm/
   registry.py         actions and status cards, and which actions a linked Mac may run
   config.py paths.py  settings layers, every file location

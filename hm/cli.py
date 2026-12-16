@@ -46,7 +46,7 @@ def print_status():
     if st["engine_conflict"]:
         print("WARNING: " + st["engine_conflict"])
     if st["drift"]:
-        print("Not in sync with config.json:")
+        print("Not in sync with your settings:")
         for d in st["drift"]:
             print("  [%s] %s: have %s, want %s" % (d["where"], d["key"], d["have"], d["want"]))
 

@@ -1,11 +1,13 @@
-"""Settings: built-in defaults < config.json "defaults" < config.json "machines.<this Mac>".
+"""Settings: built-in defaults < config.json "defaults" < config.json "machines.<this machine>".
 
-config.json is shared by all your Macs (git, iCloud Drive). Only values that differ from the
-defaults are written under this Mac's name, so a setting changed on the Air never moves the Pro.
-Anything secret (pairing keys) lives in the per-Mac state folder instead, never in this file.
+config.json lives outside the repo (paths.CONFIG_PATH), so git never touches it. It keeps the
+shared "defaults" + "machines.<name>" layout, so one file can still be copied between machines:
+only values that differ from the defaults are written under this machine's name.
+Anything secret (pairing keys) lives in the state folder instead, never in this file.
 """
 import json
 import os
+import sys
 
 from . import paths
 from .util import Cached, run, write_json
@@ -52,7 +54,45 @@ def _machine_name():
 machine_name = Cached(_machine_name, 300)
 
 
+def _from_git():
+    """config.json as last committed, for a checkout where git deleted it when it was untracked."""
+    code, rev = run(["git", "-C", paths.PROJECT_DIR, "log", "-1", "--format=%H", "--", "config.json"], timeout=10)
+    if code != 0 or not rev:
+        return None
+    for ref in (rev, rev + "^"):  # the last commit either changed the file or removed it
+        code, text = run(["git", "-C", paths.PROJECT_DIR, "show", "%s:config.json" % ref], timeout=10)
+        if code == 0:
+            try:
+                return json.loads(text)
+            except ValueError:
+                return None
+    return None
+
+
+def migrate_config():
+    """Move settings out of the repo, once. Never overwrites: the new file wins if it exists.
+    Returns where the settings came from, or None."""
+    if os.path.exists(paths.CONFIG_PATH):
+        return None
+    if os.path.exists(paths.LEGACY_CONFIG_PATH):
+        with open(paths.LEGACY_CONFIG_PATH) as f:
+            data = json.load(f)
+        write_json(paths.CONFIG_PATH, data)
+        os.replace(paths.LEGACY_CONFIG_PATH, paths.LEGACY_CONFIG_PATH + ".moved")
+        source = paths.LEGACY_CONFIG_PATH
+    else:
+        data = _from_git()
+        if data is None:
+            return None
+        write_json(paths.CONFIG_PATH, data)
+        source = "git history"
+    print("Brumesse: settings moved from %s to %s" % (source, paths.CONFIG_PATH), file=sys.stderr)
+    return source
+
+
 def load_config():
+    if not os.path.exists(paths.CONFIG_PATH):
+        migrate_config()
     try:
         with open(paths.CONFIG_PATH) as f:
             return json.load(f)
@@ -80,8 +120,8 @@ def save_settings(new_effective):
     base = base_settings(cfg)
     overrides = {k: v for k, v in new_effective.items() if k in base and base.get(k) != v}
     cfg.setdefault("machines", {})[machine_name()] = overrides
-    cfg.setdefault("_help", "Shared settings for every Mac. Per-Mac changes live under "
-                            "machines.<LocalHostName>; the manager writes there when you press Save.")
+    cfg.setdefault("_help", "Brumesse settings. Per-machine changes live under machines.<name>; "
+                            "the manager writes there when you press Save.")
     write_json(paths.CONFIG_PATH, cfg)
     return settings()
 
