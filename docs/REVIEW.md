@@ -86,3 +86,14 @@ Until Phase A lands, don't pull on the Pro.
 - Linking against the real Pro: it runs 2.1 and answers 401 by design until it is updated.
 - The Swift app was not rebuilt. It starts `manager.py serve` from this folder, so the Python
   changes are what matters. Step 2 starts the installed app once to confirm it.
+
+## Incident during this run (2026-12-17)
+
+Merging in Step 2 cost the Air its `config.json` for a few minutes. `git switch main` moved the
+checkout to 68b8c75, which still tracked `config.json`; git overwrites an *ignored* file without
+asking, and the merge then deleted it. On the next start the Phase A migration found no repo
+file and recovered 68b8c75's copy from git history, which lacks the Air's own section (Hermes on
+the Pro's endpoint, runner on). Nothing ran on those settings (Start all at launch is off) and
+nothing was saved. The pre-review backup in `~/Documents/code/brumesse-backup-2026-12-17/` was
+restored over it and verified identical. Settings now live outside the repo, so a checkout can't
+touch them again.
