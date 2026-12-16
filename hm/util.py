@@ -111,9 +111,16 @@ def stamp():
 
 class Cached(object):
     """Remember a slow lookup for `ttl` seconds."""
+    ALL = []  # every instance, so tests can start from a clean slate (Cached.reset_all)
 
     def __init__(self, fn, ttl):
         self.fn, self.ttl, self.t, self.value = fn, ttl, 0.0, None
+        Cached.ALL.append(self)
+
+    @classmethod
+    def reset_all(cls):
+        for c in cls.ALL:
+            c.t, c.value = 0.0, None
 
     def __call__(self):
         if time.time() - self.t > self.ttl:

@@ -1,0 +1,7 @@
+gui/501/ai.hermes.gateway = {
+	state = running
+	pid = 12900
+	last exit code = (never exited)
+		state = active
+		state = active
+}
