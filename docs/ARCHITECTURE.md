@@ -31,14 +31,14 @@ Imports point down only. A module may import anything in a lower layer, never a 
 | `machine_name()`, `machine_info()` | LocalHostName or hostname; `{cpu, model, os, ram_gb, memory: "unified"/"cpu"}` |
 | `memory()` | `{total_mb, free_percent, swap_used_mb}` |
 | `model_memory_mb()` | memory a model may use: the GPU's share on unified memory, RAM minus a reserve on CPU |
-| `addresses()`, `lan_ip()`, `tailscale_ip()` | ways another machine reaches this one |
+| `lan_ip()`, `tailscale_ip()`, `local_hostname(name)` | ways another machine reaches this one (`system.addresses()` lists them) |
 | `paths` | `config`, `state`, `logs`, `legacy_state` folders |
 | `service(name, verb, env=None, log=print)` | start/stop/restart a service this OS runs for us (`ollama`, `hermes-desktop`) |
 | `service_state(name)` | `{installed, running, pid}` (`ollama`, `hermes-gateway`, `hermes-desktop`) |
-| `service_env(name)` / `set_service_env(name, env, log)` | environment the service starts with (launchctl / systemd drop-in) |
-| `read_log(name, lines)` | text of a log that may live in a file or in the journal |
+| `service_env(name, keys)` / `set_service_env(name, env, log)` | environment the service starts with (launchctl / systemd drop-in) |
+| `read_log(source, lines)`, `service_log_find(name, needle)` | text of a log that may live in a file or in the journal; the first line of a service's log containing `needle` |
 | `spawn(unit, argv, log_path)` | start a detached server that survives a Brumesse restart; returns its pid |
-| `processes()`, `listeners(port)` | ps rows; TCP listeners `{pid, name, family, address}` |
+| `processes()`, `command_of(pid)`, `listeners(port, pids)` | ps rows; TCP listeners `{pid, name, family, address}` (pid `None` when the OS won't say) |
 | `process_kinds` | extra command patterns (Ollama.app, Hermes.app) for the Processes panel |
 | `autostart(on)`, `autostart_state()` | open at login (LaunchAgent) or enable the systemd user service |
 | `open_url(url)` | open the window in a browser |
@@ -124,3 +124,23 @@ only appear or disappear through the manifest; their JS stays in `ui/js/pages/`.
   "not supported on this machine" error from `service()`, and cards gated by features vanish.
 - *New engine*: one file in `hm/` that registers cards, actions and panels, imported by the
   module loader list in `server.py` (one line) or dropped into `modules/` (no edit at all).
+
+## Phase notes
+
+**Phase B (platform layer).** Checked by diffing the full status payload, the process list and
+`manager.py status` against main on the same Mac: identical apart from new keys (`features`,
+`mac.cpu/os/memory`, `login.supported`, `managed` on process rows). Decisions made on the way:
+
+- `hm/migrate.py` is gone; the one-time Hermes Manager move is `P.migrate()`, because it only
+  ever touched macOS paths and the LaunchAgent.
+- `paths.py` keeps its names (`STATE_DIR`, `LOGS`, ...) so engine modules didn't change; it now
+  reads them from `P.paths`. Mac-only paths (the app bundle, the login plist, Ollama's app
+  database) live only in `darwin.py`.
+- The Ollama app's SQLite context setting stays, inside `Darwin._ollama_start`. Linux skips it.
+- `llama.start` uses `P.spawn(unit, ...)`; on macOS that is the old detached Popen, on Linux it
+  will be `systemd-run --user --unit=<unit>` so a Brumesse restart can't take the model down.
+- `ps`, `kill` and signal handling stay in the engines (POSIX, same on both); only TCP
+  listeners moved, because `lsof` and `ss` print different tables.
+- The window hides Stay awake when the status has no `awake`, and shows "not available here"
+  for Open at login when the platform says `supported: false`. Fans, GPU limit and Hermes
+  desktop actions/cards are registered only when `P.features` has them (`needs=`).
