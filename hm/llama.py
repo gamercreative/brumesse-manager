@@ -17,7 +17,7 @@ import urllib.error
 from . import paths
 from .config import machine_name, save_settings, settings
 from .registry import ARG_RULES, action, component
-from .util import get_json, http_json, read_json, run, tail, write_json
+from .util import get_json, read_json, run, tail, write_json
 
 # One preset = one llama-server command. Empty values mean "leave the flag out" (server default).
 PRESET_DEFAULTS = {
@@ -390,24 +390,6 @@ def status(s=None):
         c = arg_value(proc["cmd"], "-c", "--ctx-size")
         st["n_ctx"] = int(c) if c and c.isdigit() else None
     return st
-
-
-def slots(s=None):
-    """Live slot occupancy of the running server: [{id, busy, n_ctx, n_tokens}].
-    None when the server is down or does not serve /slots."""
-    try:
-        s = s or settings()
-        _, p = get_preset(s)
-        data = http_json("http://127.0.0.1:%s/slots" % p["port"], timeout=2)
-        if not isinstance(data, list):
-            return None
-        return [{"id": sl.get("id", sl.get("slot_id")),
-                 "busy": sl.get("busy", sl.get("is_processing")),
-                 "n_ctx": sl.get("n_ctx"),
-                 "n_tokens": sl.get("n_tokens")}
-                for sl in data if isinstance(sl, dict)]
-    except Exception:
-        return None
 
 
 def server_key():
