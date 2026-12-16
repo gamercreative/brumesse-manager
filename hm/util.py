@@ -3,6 +3,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -79,15 +80,24 @@ def read_json(path, default):
 
 
 def write_json(path, data, private=False):
-    """Atomic write; private files (keys) are readable by this user only."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-        f.write("\n")
-    if private:
-        os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    """Atomic write; private files (keys) are readable by this user only.
+
+    Each write gets its own temp file (mkstemp, 0600 from creation), so two threads saving at
+    once can't rename each other's half-written file away."""
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=os.path.basename(path) + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        if not private:
+            os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def slug(text, keep=" ._-"):

@@ -57,8 +57,10 @@ What the Air may do on the Pro (the Devices page lists every action):
   storage, and their **extra arguments** can only be changed on the Pro, because llama-server
   arguments can name any file or folder.
 
-Security: the runner only listens when you turn it on, and every request needs the pairing key
-(compared in constant time; wrong keys are slowed down). The key stays in each Mac's
+Security: the runner only listens when you turn it on, and every request must be signed with the
+pairing key (HMAC-SHA256 over the method, path, time, a one-time nonce and the body). The key
+itself never crosses the network, a captured request can't be replayed, and wrong signatures are
+slowed down. Both Macs must run the same Brumesse version (2.2 or later). The key stays in each Mac's
 `~/Library/Application Support/Brumesse/remote.json` (mode 600), never in `config.json`, and
 the window never sends it to the page: the Air's manager adds it when it forwards a request.
 **New key** unlinks every Mac at once. Over Tailscale the traffic is encrypted; over Wi-Fi it is
