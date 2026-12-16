@@ -43,18 +43,16 @@ def caps(remote):
 
 
 class Component(object):
-    def __init__(self, key, label, order, scope, icon, status, watch=None):
+    def __init__(self, key, label, order, scope, icon, status):
         self.key, self.label, self.order, self.scope, self.icon, self.status = key, label, order, scope, icon, status
-        self.watch = watch
 
 
-def component(key, label, order, scope="engine", icon=None, watch=None):
+def component(key, label, order, scope="engine", icon=None):
     """Register status(s) -> {"running": bool, "detail": str, ...} as an Overview card.
-    The card's buttons run start:<key>, restart:<key> and stop:<key>.
-    watch is an optional hook watch(settings, log) the watchdog calls on every pass."""
+    The card's buttons run start:<key>, restart:<key> and stop:<key>."""
     def wrap(fn):
         COMPONENTS[:] = [c for c in COMPONENTS if c.key != key]
-        COMPONENTS.append(Component(key, label, order, scope, icon or key, fn, watch))
+        COMPONENTS.append(Component(key, label, order, scope, icon or key, fn))
         COMPONENTS.sort(key=lambda c: c.order)
         return fn
     return wrap
