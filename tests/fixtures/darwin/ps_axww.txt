@@ -1,0 +1,1 @@
+13840 109552 02-05:04:32 /Users/me/.hermes/hermes-agent/apps/desktop/release/mac-arm64/Hermes.app/Contents/MacOS/Hermes

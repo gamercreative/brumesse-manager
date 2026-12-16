@@ -119,7 +119,7 @@ async function load() {
 
 export default {
   id: "settings", title: "Settings", icon: "sliders", scope: "local",
-  subtitle: () => "Stored in config.json under this Mac's name; other Macs keep their own values",
+  subtitle: () => "Stored in this machine's config.json; other machines keep their own",
   mount(el) {
     root = el;
     el.innerHTML = `<section class="glass panel">

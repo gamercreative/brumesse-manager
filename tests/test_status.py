@@ -1,0 +1,84 @@
+"""The status payload: what the window shows, and what a linked machine may see."""
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+from hm import ollama, paths, server, status  # noqa: F401  (server registers every card)
+from tests.fakes import FakeRun, fixture, patched_run, temp_config
+
+DARWIN = {
+    ("sysctl", "-n", "hw.memsize"): (0, fixture("darwin/sysctl_hw.memsize.txt")),
+    ("sysctl", "-n", "machdep.cpu.brand_string"): (0, fixture("darwin/sysctl_cpu_brand.txt")),
+    ("sysctl", "-n", "hw.model"): (0, fixture("darwin/sysctl_hw.model.txt")),
+    ("sysctl", "-n", "vm.swapusage"): (0, fixture("darwin/sysctl_vm.swapusage.txt")),
+    ("sysctl", "-n", "iogpu.wired_limit_mb"): (0, fixture("darwin/sysctl_iogpu.txt")),
+    ("sw_vers",): (0, fixture("darwin/sw_vers.txt")),
+    ("memory_pressure", "-Q"): (0, fixture("darwin/memory_pressure_Q.txt")),
+    ("pmset", "-g"): (0, fixture("darwin/pmset_g.txt")),
+    ("pmset", "-g", "batt"): (0, fixture("darwin/pmset_g_batt.txt")),
+    ("launchctl", "print"): (0, fixture("darwin/launchctl_print_gateway.txt")),
+    ("ps",): (0, fixture("darwin/ps_axww.txt")),
+}
+
+LOCAL_ONLY = {"drift", "awake", "login", "runner", "links"}
+
+
+def no_ollama(*a, **k):
+    raise OSError("connection refused")
+
+
+class StatusTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.patches = [mock.patch.object(paths, "REMOTE_PATH", os.path.join(self.tmp.name, "remote.json")),
+                        mock.patch.object(paths, "LLAMA_STATE", os.path.join(self.tmp.name, "llama.json")),
+                        mock.patch.object(ollama, "http_json", no_ollama)]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.tmp.cleanup()
+
+    def payload(self, remote_view):
+        with temp_config({"defaults": {}, "machines": {}}), patched_run(FakeRun(DARWIN)) as fake:
+            return status.status(remote_view=remote_view), fake
+
+    def test_local_payload(self):
+        st, _ = self.payload(False)
+        self.assertTrue(LOCAL_ONLY <= set(st))
+        self.assertEqual(st["memory"]["total_mb"], 16384)
+        self.assertEqual(st["memory"]["free_percent"], 58)
+        self.assertAlmostEqual(st["memory"]["swap_used_mb"], 251.44)
+        self.assertEqual(st["mac"]["chip"], "Apple M5")
+        cards = {c["key"]: c for c in st["cards"]}
+        self.assertTrue(cards["gateway"]["running"])
+        self.assertIn("12900", cards["gateway"]["detail"])
+        self.assertFalse(cards["ollama"]["running"])
+        self.assertIn("desktop", cards)
+
+    def test_remote_payload_hides_local_only_parts(self):
+        st, _ = self.payload(True)
+        self.assertFalse(LOCAL_ONLY & set(st))
+        self.assertTrue(st["remote"])
+        self.assertTrue(all(c["scope"] == "engine" for c in st["cards"]))
+        self.assertNotIn("desktop", {c["key"] for c in st["cards"]})
+        self.assertTrue(all(a in st["caps"] for a in ("start:llama", "stop:ollama")))
+        self.assertNotIn("gpu", st["caps"])
+
+    def test_a_broken_card_does_not_break_the_payload(self):
+        from hm import registry
+        registry.component("broken", "Broken", 99)(lambda s: 1 / 0)
+        try:
+            st, _ = self.payload(False)
+        finally:
+            registry.COMPONENTS[:] = [c for c in registry.COMPONENTS if c.key != "broken"]
+        card = next(c for c in st["cards"] if c["key"] == "broken")
+        self.assertFalse(card["running"])
+        self.assertIn("division by zero", card["detail"])
+
+
+if __name__ == "__main__":
+    unittest.main()

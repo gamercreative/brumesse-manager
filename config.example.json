@@ -1,5 +1,5 @@
 {
-  "_help": "Shared settings for every Mac. Put per-machine changes under machines.<LocalHostName>. The manager app writes there when you press Save. Copy this file to config.json and edit it for your Macs.",
+  "_help": "Brumesse settings. Lives in ~/Library/Application Support/Brumesse/config.json (macOS) or ~/.config/brumesse/config.json (Linux), not in the repo. Per-machine changes go under machines.<name>; the manager writes there when you press Save.",
   "defaults": {
     "model": "qwen3.5:9b",
     "context": 32768,

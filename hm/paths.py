@@ -1,10 +1,16 @@
 """Every file and folder the manager reads or writes, in one place."""
 import os
+import sys
 
 HOME = os.path.expanduser("~")
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CONFIG_PATH = os.path.join(PROJECT_DIR, "config.json")
 UI_DIR = os.path.join(PROJECT_DIR, "ui")
+
+# Settings live outside the repo, so a git pull can never overwrite or delete them.
+CONFIG_DIR = (os.path.join(HOME, "Library/Application Support/Brumesse") if sys.platform == "darwin"
+              else os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "brumesse"))
+CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
+LEGACY_CONFIG_PATH = os.path.join(PROJECT_DIR, "config.json")  # where settings lived until 2.3
 
 # Per-Mac state: never synced between Macs (keys, which preset runs, benchmark history).
 APP_NAME = "Brumesse"
