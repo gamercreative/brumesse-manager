@@ -16,4 +16,4 @@ To add an engine: write a module that registers its card with @registry.componen
 actions with @registry.action, then import it in server.py. Nothing else needs to change.
 """
 
-VERSION = "2.2"
+VERSION = "2.3"
