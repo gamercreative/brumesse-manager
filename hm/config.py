@@ -6,7 +6,6 @@ Anything secret (pairing keys) lives in the per-Mac state folder instead, never 
 """
 import json
 import os
-import shutil
 
 from . import paths
 from .util import Cached, run, write_json
@@ -58,10 +57,6 @@ def load_config():
         with open(paths.CONFIG_PATH) as f:
             return json.load(f)
     except FileNotFoundError:
-        if os.path.exists(paths.CONFIG_EXAMPLE_PATH):
-            shutil.copyfile(paths.CONFIG_EXAMPLE_PATH, paths.CONFIG_PATH)
-            with open(paths.CONFIG_PATH) as f:
-                return json.load(f)
         return {"defaults": {}, "machines": {}}
 
 
