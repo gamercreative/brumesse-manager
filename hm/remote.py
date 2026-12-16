@@ -78,14 +78,14 @@ def sign(key, method, path, body=None):
 
 
 def verify(key, method, path, body, headers):
-    """Check signed headers. Returns (ok, reason); reason is one of: missing signature,
-    expired, replayed, bad signature ("" when ok)."""
+    """Check signed headers. Returns (ok, reason); reason is one of: no pairing key,
+    missing signature, expired, bad signature, replayed ("" when ok).
+
+    The nonce is remembered only once the signature is valid, so someone without the key
+    can neither burn a real client's nonce nor fill the cache."""
+    if not key:
+        return False, "no pairing key"
     now = time.time()
-    with _NONCE_LOCK:  # prune on every call, whatever the outcome
-        for old in [k for k, t in _NONCE_SEEN.items() if now - t > 120]:
-            del _NONCE_SEEN[old]
-        while len(_NONCE_SEEN) >= 10000:
-            del _NONCE_SEEN[min(_NONCE_SEEN, key=_NONCE_SEEN.get)]
     ts = headers.get("X-HM-Timestamp") or ""
     nonce = headers.get("X-HM-Nonce") or ""
     sig = headers.get("X-HM-Signature") or ""
@@ -99,12 +99,14 @@ def verify(key, method, path, body, headers):
         return False, "expired"
     expected = hmac.new(_key_bytes(key), _canonical(method, path, ts, nonce, body).encode("utf-8"),
                         hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return False, "bad signature"
     with _NONCE_LOCK:
+        for old in [k for k, t in _NONCE_SEEN.items() if now - t > 120]:
+            del _NONCE_SEEN[old]  # older than the 60 s window either side: can't be replayed anyway
         if nonce in _NONCE_SEEN:
             return False, "replayed"
         _NONCE_SEEN[nonce] = now
-    if not hmac.compare_digest(sig, expected):
-        return False, "bad signature"
     return True, ""
 
 
