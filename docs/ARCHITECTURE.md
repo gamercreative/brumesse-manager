@@ -1,0 +1,126 @@
+# Brumesse architecture
+
+One core runs on every machine (macOS and Linux). Each machine serves its own data; the window
+on the Air draws whichever machine is selected. Standard library only, Python 3.9+, plain JS.
+
+## Layers and allowed imports
+
+Imports point down only. A module may import anything in a lower layer, never a higher one.
+
+| Layer | Modules | Job |
+|---|---|---|
+| 0 base | `util` | run commands, HTTP, JSON files |
+| 1 platform | `platform/` (`base`, `darwin`, `linux`) | everything that differs per OS |
+| 2 plumbing | `paths`, `config`, `jobs`, `registry` | file locations, settings layers, actions/cards/panels |
+| 3 engines | `system`, `gguf`, `ollama`, `llama`, `hermes`, `fans`/`smc` (Mac) | one module per thing Brumesse runs |
+| 4 rules | `engines`, `library`, `lifecycle`, `remote`, `clients`, `processes`, `bench` | built on the engines |
+| 5 surface | `status`, `manifest`, `server`, `cli` | what the window and the terminal call |
+| 6 UI | `ui/` | draws data from layer 5, local or linked |
+
+`modules.py` loads drop-in packages from `modules/`; they sit at layer 4. No module outside
+`hm/platform/` (and the Mac-only `fans`/`smc`) runs an OS-specific command or checks the OS.
+
+## Platform interface (`hm/platform/base.py`)
+
+`hm.platform.P` is the one backend for this machine, picked in `platform/__init__.py` from
+`sys.platform`. A third OS is one new file plus one line there.
+
+| Member | Returns / does |
+|---|---|
+| `name`, `features` | `"darwin"`/`"linux"`; a frozenset such as `fans`, `gpu_limit`, `stay_awake`, `hermes_desktop` |
+| `machine_name()`, `machine_info()` | LocalHostName or hostname; `{cpu, model, os, ram_gb, memory: "unified"/"cpu"}` |
+| `memory()` | `{total_mb, free_percent, swap_used_mb}` |
+| `model_memory_mb()` | memory a model may use: the GPU's share on unified memory, RAM minus a reserve on CPU |
+| `addresses()`, `lan_ip()`, `tailscale_ip()` | ways another machine reaches this one |
+| `paths` | `config`, `state`, `logs`, `legacy_state` folders |
+| `service(name, verb, env=None, log=print)` | start/stop/restart a service this OS runs for us (`ollama`, `hermes-desktop`) |
+| `service_state(name)` | `{installed, running, pid}` (`ollama`, `hermes-gateway`, `hermes-desktop`) |
+| `service_env(name)` / `set_service_env(name, env, log)` | environment the service starts with (launchctl / systemd drop-in) |
+| `read_log(name, lines)` | text of a log that may live in a file or in the journal |
+| `spawn(unit, argv, log_path)` | start a detached server that survives a Brumesse restart; returns its pid |
+| `processes()`, `listeners(port)` | ps rows; TCP listeners `{pid, name, family, address}` |
+| `process_kinds` | extra command patterns (Ollama.app, Hermes.app) for the Processes panel |
+| `autostart(on)`, `autostart_state()` | open at login (LaunchAgent) or enable the systemd user service |
+| `open_url(url)` | open the window in a browser |
+| `gpu_limit_mb()`, `set_gpu_limit(mb)`, `awake_state()`, `set_awake(on)` | only when the feature is listed |
+| `default_runner_bind()`, `migrate(log)` | `0.0.0.0` on macOS, `tailscale` on Linux; one-time moves (old Hermes Manager name) |
+
+Registration asks the platform: `@action(..., needs="gpu_limit")` and
+`@component(..., needs="hermes_desktop")` register nothing when the feature is missing, so the
+card, button, CLI command and remote capability all disappear together.
+
+## Settings and state
+
+- Settings: `<config>/config.json` (`~/Library/Application Support/Brumesse/` on macOS,
+  `~/.config/brumesse/` on Linux). Same format as before: `defaults` plus `machines.<name>`, so a
+  file can still be copied between machines. Migrated once from the repo's `config.json`, or,
+  when git already deleted that, from the last committed copy in git history.
+- State (pairing key, links, llama state, benchmarks): `~/Library/Application Support/Brumesse/`
+  and `~/.local/state/brumesse/`. Logs: `~/Library/Logs`, `~/.local/state/brumesse/logs`.
+
+## Manifest (Phase E)
+
+`GET /api/manifest` (allowed remotely, data only):
+
+```json
+{"api": 1, "os": "linux", "machine": "lab-main", "version": "2.3", "features": ["..."],
+ "pages": [{"id": "overview", "title": "Overview", "icon": "grid", "scope": "target",
+            "panels": [{"id": "memory", "type": "meter", "title": "Memory",
+                        "source": "/api/panel/memory", "actions": []}]},
+           {"id": "llama", "title": "llama.cpp", "icon": "chip", "scope": "target", "custom": true}]}
+```
+
+Panels register like cards: `@panel("overview", "memory", "meter", "Memory", order=10)` on a
+function returning the panel's data; `GET /api/panel/<id>` serves it. Types: `meter`, `stats`,
+`cards`, `table`, `form`, `log`, `actions`. The UI keeps an allow-list of types and icons,
+escapes every string, shows "update Brumesse" for an unknown type, and uses today's fixed pages
+when a machine has no manifest (2.2 and older). Custom pages (llama.cpp, Models, Benchmark)
+only appear or disappear through the manifest; their JS stays in `ui/js/pages/`.
+
+## Security model
+
+- **Window server**: 127.0.0.1 only, Host header allow-list (stops DNS rebinding), a per-run
+  token on every `/api/` call. Only `/` and `/ui/` are served without it.
+- **Runner** (off by default): every request is HMAC-SHA256 signed with the pairing key
+  (method, path with query, timestamp, nonce, body hash); 60 s window; a nonce is remembered
+  only after a valid signature. The key lives in the state folder (0600), never in settings,
+  never in the page. Routes are local-only unless marked `remote_ok`; actions are `engine`
+  (a linked machine may run them) or `system` (only on the machine itself).
+- **Bind**: `runner_bind` = `tailscale` (Linux default), `lan`, `0.0.0.0` or an address. If
+  the wanted address is missing (Tailscale down), the runner retries every 30 s and says so;
+  it never falls back to 0.0.0.0 by itself.
+- **Root on Linux**: `install-linux.sh` installs a root-owned helper that writes only
+  whitelisted `OLLAMA_*` values into Ollama's drop-in, and a sudoers rule that allows exactly
+  that helper and `systemctl start|stop|restart ollama`. No password is ever stored.
+- **Linked machines send data, never HTML or JavaScript.**
+
+## Where I disagree with the plan, and other decisions
+
+1. **HMAC is already done.** The plan lists HMAC signing as future work; the overnight run
+   built it and the review fixed it. It stays: the key no longer crosses Wi-Fi in the clear.
+   Per-device keys and an admin scope are still future work.
+2. **Mac runner keeps binding 0.0.0.0.** The Air reaches the Pro over Wi-Fi today
+   (`192.168.1.125`); a Tailscale-only default on macOS would break that link. Linux defaults to
+   Tailscale as asked.
+3. **No `if linux` even inside engines' data.** Ollama's "managed vs foreign server" becomes
+   "the pid the platform reports for the `ollama` service" on both OSes, which also fixes
+   "treat `ollama serve` as managed" on Linux without a special case.
+4. **A sudo helper instead of a sudoers rule on `tee`/drop-in writes.** Letting the user write
+   any drop-in for a root unit allows `ExecStart=` overrides, which is root. The helper
+   validates keys and values first.
+5. **Logs through `read_log`.** Ollama on Linux logs to the journal, not a file; the Logs page
+   and the "server config" check use the same call.
+6. **`modules.py` stays** as the way a new Python module adds panels without editing `server.py`.
+   Drop-in modules can't ship JavaScript (dropped in review).
+7. **`ps`, `pgrep` and `kill` stay in the engines.** They behave the same on both OSes with
+   `ps -A -ww -o`; only listeners (`lsof` vs `ss`) move to the platform.
+
+## Design self-review (done once, before Phase A)
+
+- *Removed*: a separate `service_state` for the gateway with its own start/stop. Hermes's own
+  `hermes gateway` commands start and stop it everywhere; the platform only answers "is it
+  running". Also dropped: `open_url` callers beyond `serve --open`, and a platform `kill`.
+- *Third OS*: adds `platform/<os>.py`; engines that need a service it can't run get a clear
+  "not supported on this machine" error from `service()`, and cards gated by features vanish.
+- *New engine*: one file in `hm/` that registers cards, actions and panels, imported by the
+  module loader list in `server.py` (one line) or dropped into `modules/` (no edit at all).
