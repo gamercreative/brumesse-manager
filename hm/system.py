@@ -1,93 +1,67 @@
-"""The Mac itself: memory, GPU memory limit, stay-awake mode, network addresses."""
-import re
-
-from .config import settings
+"""The machine itself: memory, GPU memory limit, stay-awake mode, network addresses.
+The platform does the OS work; this module adds the messages and the actions."""
+from .config import machine_name, settings
+from .platform import P
 from .registry import action
-from .util import Cached, run
+from .util import Cached
+
+total_ram_mb = Cached(P.total_ram_mb, 3600)
+machine_info = Cached(P.machine_info, 3600)
 
 
-def _total_ram_mb():
-    code, out = run(["sysctl", "-n", "hw.memsize"], timeout=5)
-    return int(out) // (1024 * 1024) if code == 0 and out.isdigit() else 0
-
-
-total_ram_mb = Cached(_total_ram_mb, 3600)
-
-
-def _mac_info():
-    _, chip = run(["sysctl", "-n", "machdep.cpu.brand_string"], timeout=5)
-    _, model = run(["sysctl", "-n", "hw.model"], timeout=5)
-    _, os_ver = run(["sw_vers", "-productVersion"], timeout=5)
-    return {"chip": chip if "not found" not in chip else "", "model": model if "not found" not in model else "",
-            "macos": os_ver if re.match(r"^\d", os_ver or "") else "", "ram_gb": total_ram_mb() // 1024}
-
-
-mac_info = Cached(_mac_info, 3600)
+def mac_info():
+    """machine_info under the keys 2.2 windows read (chip, macos), so old and new machines can
+    link to each other."""
+    i = machine_info()
+    return dict(i, chip=i["cpu"], macos=i["os"].replace("macOS ", "") if i["os"].startswith("macOS") else "")
 
 
 def gpu_limit_mb():
-    _, gpu = run(["sysctl", "-n", "iogpu.wired_limit_mb"], timeout=5)
-    return int(gpu) if gpu.isdigit() and int(gpu) > 0 else None
+    return P.gpu_limit_mb()
 
 
 def memory_info():
-    _, mp = run(["memory_pressure", "-Q"], timeout=10)
-    free = re.search(r"free percentage:\s*(\d+)%", mp)
-    _, swap = run(["sysctl", "-n", "vm.swapusage"], timeout=5)
-    used = re.search(r"used = ([\d.]+)M", swap)
-    return {
-        "total_mb": total_ram_mb(),
-        "free_percent": int(free.group(1)) if free else None,
-        "swap_used_mb": float(used.group(1)) if used else None,
-        "gpu_limit_mb": gpu_limit_mb(),
-    }
+    m = P.memory()
+    m["gpu_limit_mb"] = P.gpu_limit_mb()
+    return m
 
 
 def wanted_gpu_mb(s=None):
     s = s or settings()
-    return total_ram_mb() * s["gpu_percent"] // 100 if s.get("gpu_percent") else 0
+    return total_ram_mb() * s["gpu_percent"] // 100 if s.get("gpu_percent") and "gpu_limit" in P.features else 0
 
 
-@action("gpu", scope="system", label="Set GPU memory limit")
+@action("gpu", scope="system", label="Set GPU memory limit", needs="gpu_limit")
 def apply_gpu_limit(log):
     want = wanted_gpu_mb()
-    _, cur = run(["sysctl", "-n", "iogpu.wired_limit_mb"])
-    if cur == str(want):
+    if (P.gpu_limit_mb() or 0) == want:
         log("GPU memory limit already %s." % (("%d MB" % want) if want else "macOS default"))
         return
     log("Asking for your password to set the GPU memory limit to %s..."
         % (("%d MB" % want) if want else "macOS default"))
-    script = 'do shell script "/usr/sbin/sysctl iogpu.wired_limit_mb=%d" with administrator privileges' % want
-    code, out = run(["osascript", "-e", script], timeout=300)
-    if code != 0:
-        raise RuntimeError("GPU limit not changed: %s" % (out or "cancelled"))
+    try:
+        P.set_gpu_limit(want)
+    except RuntimeError as e:
+        raise RuntimeError("GPU limit not changed: %s" % e)
     log("GPU memory limit set.")
 
 
 # ---------------------------------------------------------------- stay awake
 
 def awake_state():
-    """Stay-awake = macOS `pmset disablesleep`: no sleep at all, also with the lid closed.
-    The screen still turns off. It survives reboots."""
-    _, out = run(["pmset", "-g"])
-    m = re.search(r"SleepDisabled\s+(\d)", out)
-    _, batt = run(["pmset", "-g", "batt"])
-    pct = re.search(r"(\d+)%", batt)
-    return {"on": bool(m and m.group(1) == "1"), "ac_power": "AC Power" in batt,
-            "battery": int(pct.group(1)) if pct else None}
+    return P.awake_state()
 
 
 def set_awake(log, on):
-    if awake_state()["on"] == on:
+    if P.awake_state()["on"] == on:
         log("Stay-awake mode is already %s." % ("on" if on else "off"))
         return
     log("Asking for your password to turn stay-awake mode %s..." % ("on" if on else "off"))
-    script = ('do shell script "/usr/bin/pmset -a disablesleep %d" with administrator privileges'
-              % (1 if on else 0))
-    code, out = run(["osascript", "-e", script], timeout=300)
-    if code != 0:
-        raise RuntimeError("Sleep setting not changed: %s" % (out or "cancelled"))
-    st = awake_state()
+    try:
+        P.set_awake(on)
+    except RuntimeError as e:
+        raise RuntimeError("Sleep setting not changed: %s" % e)
+    st = P.awake_state()
     if st["on"] != on:
         raise RuntimeError("macOS did not accept the change (pmset still reports SleepDisabled=%d)" % st["on"])
     if on:
@@ -99,45 +73,29 @@ def set_awake(log, on):
         log("Stay-awake is off: the Mac sleeps normally again.")
 
 
-action("awake:on", scope="system", label="Stay awake on")(lambda log: set_awake(log, True))
-action("awake:off", scope="system", label="Stay awake off")(lambda log: set_awake(log, False))
+action("awake:on", scope="system", label="Stay awake on", needs="stay_awake")(lambda log: set_awake(log, True))
+action("awake:off", scope="system", label="Stay awake off", needs="stay_awake")(lambda log: set_awake(log, False))
 
 
 # ---------------------------------------------------------------- network addresses
 
-def _lan_ip():
-    for iface in ("en0", "en1", "en2"):
-        code, out = run(["ipconfig", "getifaddr", iface], timeout=3)
-        if code == 0 and re.fullmatch(r"[\d.]+", out):
-            return out
-    return None
-
-
-def _tailscale_ip():
-    for exe in ("tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"):
-        code, out = run([exe, "ip", "-4"], timeout=4)
-        if code == 0:
-            ip = out.splitlines()[0].strip() if out else ""
-            if re.fullmatch(r"[\d.]+", ip):
-                return ip
-    return None
-
-
-lan_ip = Cached(_lan_ip, 60)
-tailscale_ip = Cached(_tailscale_ip, 120)
+lan_ip = Cached(P.lan_ip, 60)
+tailscale_ip = Cached(P.tailscale_ip, 120)
 
 
 def bonjour_host():
-    from .config import machine_name
-    return "%s.local" % machine_name()
+    """A name machines on the same network resolve, or None where the OS has no mDNS."""
+    return P.local_hostname(machine_name())
 
 
 def addresses():
-    """Ways another device can reach this Mac, best first."""
+    """Ways another machine can reach this one, best first."""
     out = []
     if tailscale_ip():
-        out.append({"kind": "Tailscale", "host": tailscale_ip(), "note": "works anywhere your Macs are signed in"})
+        out.append({"kind": "Tailscale", "host": tailscale_ip(), "note": "works anywhere your machines are signed in"})
     if lan_ip():
         out.append({"kind": "Wi-Fi / LAN", "host": lan_ip(), "note": "same network; can change unless you set a static IP"})
-    out.append({"kind": "Bonjour", "host": bonjour_host(), "note": "same network; follows IP changes"})
+    if bonjour_host():
+        out.append({"kind": "Bonjour", "host": bonjour_host(), "note": "same network; follows IP changes"})
     return out
+

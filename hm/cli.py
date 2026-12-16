@@ -68,11 +68,11 @@ def main(argv):
     if argv and argv[0] == "fan-set":  # runs as root from the password prompt: touch nothing else
         from . import fans
         return fans.cli_fan_set(argv[1:])
-    from . import migrate
+    from .platform import P
     try:
-        migrate.run_once()
-    except OSError as e:  # never block the manager over the rename
-        print("Note: couldn't move settings from Hermes Manager: %s" % e, file=sys.stderr)
+        P.migrate()
+    except OSError as e:  # never block the manager over a one-time move
+        print("Note: couldn't move old settings into place: %s" % e, file=sys.stderr)
     if not argv or argv[0] in ("-h", "--help", "help"):
         print(USAGE)
         return 0

@@ -6,7 +6,7 @@ from .util import http_json
 
 def make_room_for_llama(log, s):
     """Free Ollama's model memory before llama.cpp loads its own."""
-    if not s.get("exclusive_engines") or not ollama.app_server_pid():
+    if not s.get("exclusive_engines") or not ollama.server_pid():
         return
     try:
         loaded = http_json(s["ollama_api"] + "/api/ps", timeout=3).get("models", [])

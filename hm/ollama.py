@@ -1,32 +1,23 @@
-"""Ollama: the app's server, the model Hermes uses, and the model library.
+"""Ollama: the managed server, the model Hermes uses, and the model library.
 
-The manager only ever loads or unloads models in the Ollama *app's* own server. If another
-`ollama serve` answers on the same port, it refuses (it would otherwise change someone else's
-server and Hermes would silently use the wrong one).
+The managed server is whatever the platform runs as the "ollama" service: the Ollama app on
+macOS, the ollama systemd unit on Linux. The manager only ever loads or unloads models there. If
+another `ollama serve` answers on the same port, it refuses (it would otherwise change someone
+else's server and Hermes would silently use the wrong one).
 """
 import datetime
 import json
 import os
 import re
-import sqlite3
 import time
 import urllib.parse
 import urllib.request
 
 from . import paths
 from .config import save_settings, settings
+from .platform import P
 from .registry import action, component
-from .util import http_json, run
-
-OLLAMA_BUNDLE_ID = "com.electron.ollama"
-
-# Process patterns, anchored to the start of the command line (the executable path). Unanchored
-# `pkill -f "Ollama.app/Contents"` also killed any shell or editor whose arguments merely
-# mentioned that path. These are POSIX EREs that work for both pgrep/pkill and Python re.
-RE_OLLAMA_APP_ANY = r"^[^ ]*/Ollama\.app/Contents/"
-RE_OLLAMA_MAIN = r"^[^ ]*/Ollama\.app/Contents/MacOS/Ollama( |$)"
-RE_OLLAMA_APP_SERVER = r"^[^ ]*/Ollama\.app/Contents/Resources/ollama serve( |$)"
-
+from .util import http_json
 
 def ollama_bin():
     import shutil
@@ -109,7 +100,7 @@ def unload_text(expires):
     return "unloads in %dm" % max(1, round(left / 60)) if left < 5400 else "unloads in %.1fh" % (left / 3600)
 
 
-# ---------------------------------------------------------------- server settings (env, app db)
+# ---------------------------------------------------------------- server settings (environment)
 
 def desired_env(s):
     return {
@@ -122,20 +113,15 @@ def desired_env(s):
     }
 
 
-def launchctl_env(keys):
-    return {k: run(["launchctl", "getenv", k])[1] for k in keys}
+def configured_env(keys):
+    """The environment the managed server will start with (launchctl, or a systemd drop-in)."""
+    return P.service_env("ollama", keys)
 
 
 def server_env():
-    """Settings the running Ollama server actually started with (from its log)."""
-    log = paths.LOGS["ollama"]
-    if not os.path.exists(log):
-        return None
-    with open(log, encoding="utf-8", errors="replace") as f:
-        for _, line in zip(range(200), f):
-            if "server config" in line:
-                return dict(re.findall(r"(OLLAMA_[A-Z_]+):(\S*)", line))
-    return None
+    """Settings the running Ollama server actually started with (its "server config" log line)."""
+    line = P.service_log_find("ollama", "server config")
+    return dict(re.findall(r"(OLLAMA_[A-Z_]+):(\S*)", line)) if line else None
 
 
 def server_needs_restart(s, srv):
@@ -151,41 +137,8 @@ def server_needs_restart(s, srv):
     return out
 
 
-# The Ollama app stores its own settings (context slider, network exposure, ...) in this SQLite
-# file and starts its server with them, overriding OLLAMA_CONTEXT_LENGTH from launchctl. Hermes
-# talks to Ollama's OpenAI-compatible endpoint, which ignores the num_ctx Hermes sends, so this
-# value decides the context Hermes's requests really run at.
-def app_context():
-    try:
-        con = sqlite3.connect("file:%s?mode=ro" % paths.OLLAMA_APP_DB, uri=True, timeout=2)
-        try:
-            row = con.execute("SELECT context_length FROM settings WHERE id = 1").fetchone()
-        finally:
-            con.close()
-        return int(row[0]) if row else None
-    except Exception:
-        return None
-
-
-def set_app_context(log, value):
-    """Only while the app is quit, or it would overwrite the change on its next save."""
-    if run(["pgrep", "-f", RE_OLLAMA_MAIN])[0] == 0:
-        raise RuntimeError("Quit the Ollama app before changing its context setting")
-    cur = app_context()
-    if cur is None or cur == value:
-        return
-    con = sqlite3.connect(paths.OLLAMA_APP_DB, timeout=5)
-    try:
-        con.execute("UPDATE settings SET context_length = ? WHERE id = 1", (int(value),))
-        con.commit()
-    finally:
-        con.close()
-    log("Ollama app context setting: %s -> %s" % (cur, value))
-
-
 def apply_env(log):
-    for k, v in desired_env(settings()).items():
-        run(["launchctl", "setenv", k, v] if v else ["launchctl", "unsetenv", k])
+    P.set_service_env("ollama", desired_env(settings()), log)
     log("Ollama environment set (takes effect when Ollama restarts).")
 
 
@@ -195,48 +148,42 @@ def api_port(s):
     return urllib.parse.urlparse(s["ollama_api"]).port or 11434
 
 
-def app_server_pid():
-    """pid of the Ollama app's own server (not a standalone `ollama serve`)."""
-    code, out = run(["pgrep", "-f", RE_OLLAMA_APP_SERVER])
-    return int(out.split()[0]) if code == 0 and out else None
+def server_pid():
+    """pid of the managed Ollama server (not a standalone `ollama serve` someone else started)."""
+    return P.service_state("ollama")["pid"]
 
 
 def listeners(s):
-    code, out = run(["lsof", "-nP", "-iTCP:%d" % api_port(s), "-sTCP:LISTEN"], timeout=10)
-    rows, seen = [], set()
-    for line in out.splitlines()[1:]:
-        c = line.split()
-        if len(c) < 9 or not c[1].isdigit():
-            continue
-        key = (c[1], c[4], c[8])
-        if key in seen:
-            continue
-        seen.add(key)
-        cmd = run(["ps", "-o", "command=", "-p", c[1]])[1]
-        rows.append({"pid": int(c[1]), "family": c[4], "address": c[8], "command": cmd[:160],
-                     "app": "Ollama.app/Contents/" in cmd})
+    """Who listens on the Ollama port. A listener whose owner the OS won't name (the ollama
+    user's server on Linux) counts as managed: only the service runs as that user."""
+    managed = server_pid()
+    rows = []
+    for r in P.listeners(api_port(s)):
+        cmd = P.command_of(r["pid"]) if r["pid"] else ""
+        rows.append({"pid": r["pid"], "family": r["family"], "address": r["address"], "command": cmd[:160],
+                     "managed": r["pid"] is None or r["pid"] == managed})
     return rows
 
 
 def foreign_server(s):
-    """Another Ollama server (not the app's) listening on our port, or None.
-    takes_api: True when requests to ollama_api reach it instead of the app. A server bound to
-    127.0.0.1 wins IPv4 loopback traffic over the app's wildcard IPv6 listener, which is how a
+    """Another Ollama server (not the managed one) listening on our port, or None.
+    takes_api: True when requests to ollama_api reach it instead of the managed server. A server
+    bound to 127.0.0.1 wins IPv4 loopback traffic over a wildcard IPv6 listener, which is how a
     test backend's `ollama serve` silently hijacked Hermes."""
     rows = listeners(s)
-    foreign = [r for r in rows if not r["app"]]
+    foreign = [r for r in rows if not r["managed"]]
     if not foreign:
         return None
     host = urllib.parse.urlparse(s["ollama_api"]).hostname or ""
     family = "IPv6" if ":" in host else "IPv4"
-    takes = any(r["family"] == family for r in foreign) or not any(r["app"] for r in rows)
+    takes = any(r["family"] == family for r in foreign) or not any(r["managed"] for r in rows)
     f = next((r for r in foreign if r["family"] == family), foreign[0])
     return {"pid": f["pid"], "address": f["address"], "command": f["command"], "takes_api": takes}
 
 
 def foreign_message(s, f):
     return ("Another Ollama server (pid %d: %s) is listening on %s, so requests to %s reach it "
-            "instead of the Ollama app. Hermes would use that server too. Stop it, or start it on "
+            "instead of the Ollama server Brumesse manages. Hermes would use that server too. Stop it, or start it on "
             "another port (OLLAMA_HOST=127.0.0.1:%d ollama serve)."
             % (f["pid"], f["command"], f["address"], s["ollama_api"], api_port(s) + 1))
 
@@ -282,51 +229,31 @@ def loaded(s):
 def start(log, restart=False):
     s = settings()
     apply_env(log)
-    # Judge by the app's own server process, not by "something answers on the port":
+    # Judge by the managed server process, not by "something answers on the port":
     # a standalone `ollama serve` on the same port made restarts look instant before.
-    old_pid = app_server_pid()
+    old = P.service_state("ollama")
+    old_pid = old["pid"]
     if old_pid and not restart:
         log("Ollama is already running (pid %d)." % old_pid)
         require_app_answers(s)
         return
-    if old_pid or run(["pgrep", "-f", RE_OLLAMA_APP_ANY])[0] == 0:
+    if old_pid or old["loaded"]:
         stop(log)
-    set_app_context(log, ctx(s))  # the app is quit now, so the change sticks
     log("Starting Ollama...")
-    # `open` hands the app THIS process's environment, not launchd's current one, so pass the
-    # wanted settings explicitly; empty means "Ollama's default".
-    env = dict(os.environ)
-    for k, v in desired_env(s).items():
-        if v:
-            env[k] = v
-        else:
-            env.pop(k, None)
-    run(["open", "-b", OLLAMA_BUNDLE_ID], env=env)
+    P.service("ollama", "start", env=desired_env(s), log=log)
     for _ in range(60):
-        pid = app_server_pid()
-        if pid and pid != old_pid and any(r["pid"] == pid for r in listeners(s)) and version(s):
+        pid = server_pid()
+        if pid and pid != old_pid and any(r["managed"] for r in listeners(s)) and version(s):
             log("Ollama is up (pid %d)." % pid)
             require_app_answers(s)
             return
         time.sleep(1)
-    raise RuntimeError("The Ollama app's server did not start listening within 60s")
+    raise RuntimeError("The managed Ollama server did not start listening within 60s")
 
 
 def stop(log):
     log("Stopping Ollama...")
-    # Quit the whole app: its server only re-reads launchctl env when the app restarts.
-    run(["osascript", "-e", 'tell application id "%s" to quit' % OLLAMA_BUNDLE_ID], timeout=20)
-    for _ in range(20):
-        if run(["pgrep", "-f", RE_OLLAMA_APP_ANY])[0] != 0:
-            break
-        time.sleep(0.5)
-    run(["pkill", "-f", RE_OLLAMA_APP_ANY])
-    for _ in range(20):
-        if not app_server_pid():
-            break
-        time.sleep(0.5)
-    if app_server_pid():
-        raise RuntimeError("The Ollama app's server is still running after quitting the app")
+    P.service("ollama", "stop", log=log)
     log("Ollama stopped.")
     f = foreign_server(settings())
     if f:
@@ -334,7 +261,7 @@ def stop(log):
 
 
 def _ensure_running(log, s):
-    if not app_server_pid():
+    if not server_pid():
         start(log)
     require_app_answers(s)  # never load models into someone else's server
 
@@ -370,7 +297,7 @@ def load_model(log, name=None):
 
 def unload_models(log, name=None):
     s = settings()
-    if not app_server_pid():
+    if not server_pid():
         log("Ollama is not running.")
         return
     require_app_answers(s)  # don't unload another server's models
@@ -454,7 +381,7 @@ action("hermes:model", scope="system", arg="ollama", label="Use for Hermes")(set
 def card_ollama(s):
     v = version(s)
     f = foreign_server(s) if v else None
-    pid = app_server_pid()
+    pid = server_pid()
     if f and f["takes_api"]:
         detail = "another server answers (pid %d)" % f["pid"]
     else:

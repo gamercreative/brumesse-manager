@@ -191,6 +191,7 @@ and a small Swift app around it.
 manager.py            entry point (terminal and the app)
 config.example.json   what config.json looks like; your settings live outside the repo (below)
 hm/
+  platform/           what differs per OS: base.py (shared POSIX parts), darwin.py (macOS)
   registry.py         actions and status cards, and which actions a linked Mac may run
   config.py paths.py  settings layers, every file location
   system.py           memory, GPU limit, stay awake, network addresses
@@ -210,12 +211,12 @@ ui/
 app/main.swift        the macOS window (vibrancy) and menu-bar icon; build-app.sh builds it
 app/icon.png          the app icon, made by app/make_icon.py from app/icon-photo.jpg
 app/MenuIcon*.png     the menu-bar silhouette; ui/brand.png is the sidebar's copy of the icon
-hm/migrate.py         moves keys, links and the login item over from the old name, once
 ```
 
 To add an engine (LM Studio, MLX, vLLM, …): write `hm/<engine>.py`, register a card with
 `@component("key", "Label", order)` and its actions with `@action("start:key", scope="engine")`
-(or `scope="system"` for anything a linked Mac must not do), and import it in `hm/server.py`. The
+(or `scope="system"` for anything a linked Mac must not do), and import it in `hm/server.py`. If it needs an OS command, add it to `hm/platform/` and call
+it through `P`; an action only some machines can do takes `needs="<feature>"`. The
 Overview shows the card with Start, Restart and Stop, the terminal gets `start key`, and linked
 Macs get exactly the actions marked `engine`. A new page is one file in `ui/js/pages/` added to
 `PAGES` in `ui/js/main.js`.

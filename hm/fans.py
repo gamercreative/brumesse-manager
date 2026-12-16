@@ -172,8 +172,8 @@ def set_fans(log, mode, percent=None):
     log("Fans are %s." % ("automatic again" if mode == "auto" else "at %d%% until you choose Automatic or the Mac restarts" % percent))
 
 
-action("fans:auto", scope="system", label="Fans automatic")(lambda log: set_fans(log, "auto"))
-action("fans:set", scope="system", arg="percent", label="Set fan speed")(lambda log, pct: set_fans(log, "manual", int(pct)))
+action("fans:auto", scope="system", label="Fans automatic", needs="fans")(lambda log: set_fans(log, "auto"))
+action("fans:set", scope="system", arg="percent", label="Set fan speed", needs="fans")(lambda log, pct: set_fans(log, "manual", int(pct)))
 
 
 def cli_fan_set(argv):
