@@ -45,7 +45,7 @@ function renderChrome() {
   const l = state.local;
   if (l) {
     const m = l.mac || {};
-    $("#sideFoot").innerHTML = `<b>${esc(l.machine)}</b><br>${esc([m.chip, m.ram_gb ? m.ram_gb + " GB" : "", m.macos ? "macOS " + m.macos : ""].filter(Boolean).join(" · "))}
+    $("#sideFoot").innerHTML = `<b>${esc(l.machine)}</b><br>${esc([m.cpu || m.chip, m.ram_gb ? m.ram_gb + " GB" : "", m.os || (m.macos ? "macOS " + m.macos : "")].filter(Boolean).join(" · "))}
       <br><span class="faint">Brumesse ${esc(l.version)}${l.runner && l.runner.listening ? " · runner on :" + l.runner.port : ""}</span>`;
     $("#brandSub").textContent = isRemote() ? "controlling " + targetName() : "local models";
   }

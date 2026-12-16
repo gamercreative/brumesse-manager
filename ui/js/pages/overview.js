@@ -45,7 +45,7 @@ function startupPanel(st) {
   return `<div class="panel-head"><h2>Startup and watchdog</h2><div class="spacer"></div>
       <button class="btn small ghost" data-page="settings">Change</button></div>
     <dl class="kv">
-      <dt>Open at login</dt><dd>${st.login.enabled ? '<span class="pill ok">on</span>' : '<span class="pill">off</span>'}</dd>
+      <dt>Open at login</dt><dd>${st.login.supported === false ? '<span class="faint">not available here</span>' : st.login.enabled ? '<span class="pill ok">on</span>' : '<span class="pill">off</span>'}</dd>
       <dt>At launch</dt><dd>${s.start_all_on_launch ? "runs Start all (" + esc((s.start_all || []).join(", ")) + ")" : "nothing"}</dd>
       <dt>Watchdog</dt><dd>${s.watchdog ? (w.gave_up ? '<span class="pill bad">gave up after crashes</span>' : '<span class="pill ok">watching llama.cpp</span>') : '<span class="pill">off</span>'}
         ${w.restarts ? `<span class="hint">${w.restarts} restart${w.restarts > 1 ? "s" : ""} in the last hour</span>` : ""}</dd>
@@ -127,11 +127,11 @@ export default {
     setHTML($("#banners", root), banners(st));
     setHTML($("#memPanel", root), memoryPanel(st));
     const local = !isRemote();
-    $("#awakePanel", root).classList.toggle("hidden", !local);
+    $("#awakePanel", root).classList.toggle("hidden", !local || !st.awake);
     $("#startPanel", root).classList.toggle("hidden", !local);
     $("#procPanel", root).classList.toggle("hidden", !local);
     if (local) {
-      setHTML($("#awakePanel", root), awakePanel(st));
+      if (st.awake) setHTML($("#awakePanel", root), awakePanel(st));
       setHTML($("#startPanel", root), startupPanel(st));
     }
   },
