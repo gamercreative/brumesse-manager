@@ -201,10 +201,11 @@ class Linux(Platform):
             kind, unit = source.split(":", 1)
             code, out = run(["journalctl"] + (["--user"] if kind == "journal-user" else [])
                             + ["-u", unit, "-n", str(int(lines)), "--no-pager", "-o", "short-iso"], timeout=15)
-            if code != 0 or not out.strip() or out.startswith("No journal files"):
-                return ("Can't read %s's journal: %s\nTo read the ollama unit's log, add yourself to the "
+            # Without journal access journalctl still exits 0, printing "-- No entries --" and a hint.
+            if code != 0 or not out.strip() or "No entries" in out or "No journal files" in out:
+                return ("Can't read %s's journal (%s).\nIf it should have entries, add yourself to the "
                         "systemd-journal group: sudo usermod -aG systemd-journal $USER (then log in again)."
-                        % (unit, out.strip() or "it's empty"))
+                        % (unit, out.strip().splitlines()[0] if out.strip() else "it's empty"))
             return out
         return super().read_log(source, lines)
 

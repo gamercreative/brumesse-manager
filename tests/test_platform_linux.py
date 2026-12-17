@@ -128,6 +128,8 @@ class LinuxTest(unittest.TestCase):
         self.assertEqual(fake.calls[-1][:5], ["journalctl", "-u", "ollama.service", "-n", "50"])
         with self.fake({("journalctl", "--user"): (0, "")}):
             self.assertIn("systemd-journal group", self.p.read_log("journal-user:brumesse.service", 50))
+        with self.fake({("journalctl", "-u"): (0, "-- No entries --\nHint: You are currently not seeing messages from other users and the system.")}):
+            self.assertIn("systemd-journal group", self.p.read_log("journal:ollama.service", 50))
         with tempfile.NamedTemporaryFile("w", suffix=".log") as f:
             f.write("a\nb\n")
             f.flush()
