@@ -144,3 +144,32 @@ only appear or disappear through the manifest; their JS stays in `ui/js/pages/`.
 - The window hides Stay awake when the status has no `awake`, and shows "not available here"
   for Open at login when the platform says `supported: false`. Fans, GPU limit and Hermes
   desktop actions/cards are registered only when `P.features` has them (`needs=`).
+
+**Phase C (Linux backend).** `hm/platform/linux.py`, `install-linux.sh`, `linux/ollama-helper`.
+
+- Ollama is the system unit its installer creates. Root is needed to start it and to change its
+  environment, so the sudo rule allows exactly one root-owned helper with a fixed list of
+  `OLLAMA_*` keys and plain values; it writes `ollama.service.d/brumesse.conf` and reloads systemd.
+  The alternative (sudo rules for `systemctl` and `tee`) can't validate what gets written.
+  Reading needs no root: `systemctl show -p Environment` for the configured environment, the
+  journal of the unit's current invocation for the "server config" line.
+- `ss` can't name another user's process, so on Linux the ollama user's listener has pid `None`.
+  `ollama.listeners` counts such a listener as the managed server; a standalone `ollama serve`
+  started by this user still shows its pid and is flagged as foreign, as on the Mac.
+- llama-server runs under `systemd-run --user --unit=brumesse-llama --collect`. Under
+  brumesse.service a plain detached child would be killed with the service's cgroup on restart.
+- The LAN address comes from `ip -j addr`, skipping Tailscale, Docker and bridge interfaces.
+  No mDNS name: Ubuntu Server has no Avahi by default, so nothing would answer it.
+- `fit_context` asks `P.model_memory_mb()`: on Linux, RAM minus 3 GB for the OS, Brumesse, the
+  gateway and Ollama's own process. Same formula result as before on the Mac.
+- Hermes's gateway unit is `hermes-gateway.service`, or `hermes-gateway-<profile>` where
+  `<profile>` is taken to be the folder name of a non-default `HERMES_HOME`. That folder-name
+  rule is an assumption; check it on a machine with a profile.
+- Pages can declare `needs: "<feature>"`; the sidebar hides them for a machine whose status
+  lists features without it (Fans on Linux). Machines that send no feature list show every page.
+- Fixed on the way: the Processes panel didn't recognise `python3 -B manager.py serve` (how the
+  unit starts Brumesse) as Brumesse itself, so it would have offered to kill it.
+
+Unverified, because no Linux machine was reachable: every parser against real output (the
+fixtures are hand-written to the documented formats; `tests/fixtures/linux/capture.sh` replaces
+them), the helper and sudo rule, `install-linux.sh`, systemd-run, journal access, and a reboot.

@@ -33,6 +33,31 @@ The window is a translucent macOS window with a sidebar:
 Closing the window keeps Brumesse in the menu bar (the silhouette icon, a sun while staying awake).
 **Quit** stops only the manager; models and servers keep running.
 
+## Setting up a Linux machine (headless)
+
+For a server with no screen, such as an Ubuntu Server mini PC: Brumesse runs there as a systemd
+user service, and a Mac's window controls it over the network (see *Linking machines*). Models run
+on the CPU in RAM. Fans, the GPU memory limit, stay awake and Hermes desktop are Mac-only and don't
+appear for a Linux machine.
+
+1. Python 3.9 or newer (Ubuntu 22.04 and later have it), and the engines you want:
+   [Ollama](https://ollama.com/download/linux) (its installer creates `ollama.service`),
+   llama.cpp's `llama-server` in `~/.local/bin`, `/usr/local/bin` or `~/llama.cpp/build/bin`, Hermes.
+2. Clone this folder, then from it: `./install-linux.sh --ollama`
+   - installs and starts the `brumesse.service` user unit (no sudo);
+   - `--ollama` installs a small root-owned helper (`/usr/local/lib/brumesse/ollama-helper`) and a
+     sudo rule that lets you run only that helper without a password. It can start, stop and
+     restart `ollama.service` and write Brumesse's `OLLAMA_*` settings into a systemd drop-in,
+     nothing else. Leave the flag out if Brumesse shouldn't touch Ollama.
+3. The script then prints what is still yours to decide:
+   - `sudo loginctl enable-linger $USER`, so Brumesse starts at boot without anyone logging in;
+   - `sudo usermod -aG systemd-journal $USER`, so Brumesse can read Ollama's log.
+
+llama.cpp runs in its own transient user unit (`brumesse-llama`), so restarting Brumesse never
+stops the model. `systemctl --user status brumesse brumesse-llama` and
+`journalctl --user -u brumesse` show what they're doing. `./install-linux.sh --uninstall` removes
+the service (your settings stay).
+
 ## Where settings live
 
 `config.json` is kept outside the project folder, so `git pull` never touches it:
@@ -191,7 +216,7 @@ and a small Swift app around it.
 manager.py            entry point (terminal and the app)
 config.example.json   what config.json looks like; your settings live outside the repo (below)
 hm/
-  platform/           what differs per OS: base.py (shared POSIX parts), darwin.py (macOS)
+  platform/           what differs per OS: base.py (shared POSIX parts), darwin.py (macOS), linux.py (systemd)
   registry.py         actions and status cards, and which actions a linked Mac may run
   config.py paths.py  settings layers, every file location
   system.py           memory, GPU limit, stay awake, network addresses
@@ -211,6 +236,7 @@ ui/
 app/main.swift        the macOS window (vibrancy) and menu-bar icon; build-app.sh builds it
 app/icon.png          the app icon, made by app/make_icon.py from app/icon-photo.jpg
 app/MenuIcon*.png     the menu-bar silhouette; ui/brand.png is the sidebar's copy of the icon
+install-linux.sh      the systemd user service on Linux; linux/ollama-helper is its root helper
 ```
 
 To add an engine (LM Studio, MLX, vLLM, …): write `hm/<engine>.py`, register a card with
