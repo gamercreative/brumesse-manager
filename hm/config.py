@@ -41,9 +41,10 @@ DEFAULTS = {
     "start_all": ["ollama", "model", "gateway"],
     "start_all_on_launch": False,
     "watchdog": True,
-    # linking Macs: this Mac answers a configurator (the Air) on runner_port when enabled
+    # linking machines: this one answers a configurator (the Air) on runner_bind:runner_port when enabled
     "runner_enabled": False,
     "runner_port": 8766,
+    "runner_bind": "",  # an address, or "tailscale"; empty: the platform's default (see remote.py)
 }
 
 
@@ -111,7 +112,7 @@ def settings():
 
 
 def save_settings(new_effective):
-    """Store only the values that differ from the defaults, under this Mac's name."""
+    """Store only the values that differ from the defaults, under this machine's name."""
     cfg = load_config()
     base = base_settings(cfg)
     overrides = {k: v for k, v in new_effective.items() if k in base and base.get(k) != v}

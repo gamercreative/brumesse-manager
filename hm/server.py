@@ -1,8 +1,8 @@
-"""The local web server the window talks to, and (optionally) the runner listener for linked Macs.
+"""The local web server the window talks to, and (optionally) the runner listener for linked machines.
 
 Local:  127.0.0.1 only, checks the Host header (no DNS rebinding) and a per-run token (other web
         pages can't drive it). Serves the window from ui/.
-Runner: 0.0.0.0:runner_port, only when enabled, only with the pairing key, and only the routes
+Runner: runner_bind:runner_port, only when enabled, only with the pairing key, and only the routes
         and actions marked remote (engine scope). See remote.py.
 """
 import json
@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import sys
+import threading
 import time
 import traceback
 import urllib.parse
@@ -113,7 +114,7 @@ def r_logs(req):
     if name not in paths.LOGS:
         return 404, {"error": "unknown log"}
     if req.remote and name not in paths.REMOTE_LOGS:
-        return 403, {"error": "That log can only be read on the Mac itself."}
+        return 403, {"error": "That log can only be read on the machine itself."}
     return {"name": name, "path": paths.LOGS[name], "text": P.read_log(paths.LOGS[name], lines)}
 
 
@@ -140,6 +141,7 @@ def r_devices(req):
     s = settings()
     return {"machine": machine_name(), "addresses": system.addresses(), "runner": remote.runner_state(),
             "runner_enabled": bool(s.get("runner_enabled")), "runner_port": int(s.get("runner_port") or 8766),
+            "runner_bind": s.get("runner_bind") or "", "runner_bind_default": P.default_runner_bind(),
             "key": remote.runner_key(create=bool(s.get("runner_enabled"))), "links": remote.links(),
             "login": lifecycle.login_state(),
             "remote_actions": [{"name": a.name, "label": a.label} for a in registry.ACTIONS.values() if a.scope == "engine"],
@@ -155,7 +157,7 @@ def r_action(req):
         return 400, {"error": "unknown action"}
     a = registry.ACTIONS[name]
     if not registry.allowed(name, req.remote):
-        return 403, {"error": "%s can only be done on that Mac itself." % a.label}
+        return 403, {"error": "%s can only be done on that machine itself." % a.label}
     if a.arg:
         return 400, {"error": "%s needs an argument" % name}
     label = "%s%s" % (a.label, " (from %s)" % req.client if req.remote else "")
@@ -169,7 +171,7 @@ def r_do(req):
     if not a or not a.arg:
         return 400, {"error": "unknown action"}
     if not registry.allowed(name, req.remote):
-        return 403, {"error": "%s can only be done on that Mac itself." % a.label}
+        return 403, {"error": "%s can only be done on that machine itself." % a.label}
     if not a.check_arg(arg):
         return 400, {"error": "That doesn't look like a valid %s name." % a.arg}
     if a.arg == "preset" and arg not in (settings().get("llama_presets") or {}):
@@ -285,7 +287,7 @@ def r_bench_clear(req):
     return {"ok": True}
 
 
-# ---------------------------------------------------------------- clients (this Mac's apps)
+# ---------------------------------------------------------------- clients (this machine's apps)
 
 @route("POST", "/api/clients/test")
 def r_clients_test(req):
@@ -384,7 +386,7 @@ class _Base(BaseHTTPRequestHandler):
             return self.send(404, {"error": "not found"})
         fn, remote_ok = entry
         if self.remote_call and not remote_ok:
-            return self.send(403, {"error": "That can only be done on the Mac itself."})
+            return self.send(403, {"error": "That can only be done on the machine itself."})
         try:
             body = self.body_json(self.read_body() if raw is None else raw) if method == "POST" else {}
         except ValueError:
@@ -480,14 +482,25 @@ class RunnerHandler(_Base):
         self._handle("POST")
 
 
+RUNNER_SYNC_EVERY = 15  # seconds: how soon `manager.py runner on|off` or Tailscale coming up takes effect
+
+
+def _keep_runner_in_sync():
+    while True:
+        time.sleep(RUNNER_SYNC_EVERY)
+        try:
+            remote.sync_runner(RunnerHandler, settings())
+        except Exception as e:  # a bad setting must not stop the loop; say what failed
+            print("Brumesse: runner sync failed: %s" % e, file=sys.stderr, flush=True)
+
+
 def serve(port, open_browser=False, background=True):
     ALLOWED_HOSTS.update({"127.0.0.1:%d" % port, "localhost:%d" % port})
     srv = ThreadingHTTPServer(("127.0.0.1", port), LocalHandler)
     url = "http://127.0.0.1:%d/" % port
     print("Brumesse %s on %s" % (VERSION, url), flush=True)
     remote.sync_runner(RunnerHandler, settings())
-    if remote.runner_state()["listening"]:
-        print("Runner listening on 0.0.0.0:%d for linked Macs" % remote.runner_state()["port"], flush=True)
+    threading.Thread(target=_keep_runner_in_sync, daemon=True).start()
     if background:
         lifecycle.start_background()
     if open_browser:
