@@ -82,8 +82,8 @@ requests (the Pro, a Linux box); a *configurator* controls it (the Air, the one 
 
 **A Linux runner** (after *Setting up a Linux machine*), over SSH:
 
-    ./manager.py runner on      # listens on this machine's Tailscale address, port 8766
-    ./manager.py pair           # prints the address and the pairing key to enter on the Air
+    python3 manager.py runner on   # listens on this machine's Tailscale address, port 8766
+    python3 manager.py pair        # prints the address and the pairing key to enter on the Air
 
 Then on the Air: **Devices → Control another machine**, with that address and key.
 
