@@ -1,7 +1,7 @@
 """Model files: GGUF files in your models folder, Ollama's models, and tuned llama.cpp presets.
 
 A preset made here is tuned from the file itself: the trained context and the attention layout
-decide how much context fits next to the weights on this Mac, Qwen4-style engram tables stay on
+decide how much context fits next to the weights on this machine, Qwen4-style engram tables stay on
 the SSD, an MTP head turns on speculative decoding, a vision projector is attached, and Ollama's
 own sampling values (its params file) carry over. Anything the file doesn't call for is left at
 llama-server's default.
@@ -9,9 +9,10 @@ llama-server's default.
 import os
 import re
 
-from . import gguf, llama, system
+from . import gguf, llama
 from . import ollama as ollama_mod
 from .config import settings
+from .platform import P
 
 RE_SHARD = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.gguf$")
 RE_QUANT = re.compile(r"(UD-)?(IQ\d_[A-Z0-9_]+|Q\d_[A-Z0-9_]+|Q\d_\d|MXFP4|NVFP4|BF16|F16|F32)", re.I)
@@ -70,19 +71,22 @@ def gguf_files(s=None):
 
 
 def fit_context(meta, cache_type="q8_0", parallel=1):
-    """Largest context step that fits in memory next to the weights. Returns (ctx, note)."""
+    """Largest context step that fits in memory next to the weights. Returns (ctx, note).
+    The room is what the platform says a model may use: the GPU's share of unified memory on a
+    Mac, RAM minus a reserve for the OS on a machine without a GPU."""
     cap = int(meta.get("context_length") or 32768)
-    ram_gb = (system.total_ram_mb() or 16384) / 1024
+    room_gb = (P.model_memory_mb() or 9728) / 1024.0
+    where = "GPU memory" if P.memory_model == "unified" else "RAM for models"
     weights = meta.get("resident_gb") or 0
-    budget = ram_gb * 0.75 - weights - 2.5  # the GPU's share, minus the weights, macOS and compute buffers
+    budget = room_gb - weights
     if budget < 1:
         if meta.get("experts"):
-            # A mixture-of-experts file bigger than the GPU share still runs: llama.cpp maps it and
-            # macOS pages experts in from the SSD as they're used. Keep context modest to leave room.
+            # A mixture-of-experts file bigger than that still runs: llama.cpp maps it and the OS
+            # pages experts in from the disk as they're used. Keep context modest to leave room.
             ctx = min(cap, 65536)
-            return ctx, "the weights (%.1f GB) are more than %d GB of GPU memory: experts page in from the SSD, " \
-                        "so context stays at %dk" % (weights, int(ram_gb * 0.75), ctx // 1024)
-        return min(cap, 8192), "the weights (%.1f GB) barely fit this Mac: expect it to be slow" % weights
+            return ctx, "the weights (%.1f GB) are more than %.0f GB of %s: experts page in from the disk, " \
+                        "so context stays at %dk" % (weights, room_gb, where, ctx // 1024)
+        return min(cap, 8192), "the weights (%.1f GB) barely fit this machine: expect it to be slow" % weights
     steps = [c for c in CONTEXT_STEPS if c <= cap] or [cap]
     for step in steps:
         need = gguf.kv_gb(meta, step, cache_type, parallel)
@@ -96,7 +100,7 @@ def fit_context(meta, cache_type="q8_0", parallel=1):
 
 
 def tuned_preset(path, alias, mmproj=None, params=None, source=""):
-    """A preset tuned for this file on this Mac (see the module docstring)."""
+    """A preset tuned for this file on this machine (see the module docstring)."""
     s = settings()
     meta = gguf.info(path)
     if meta.get("error"):

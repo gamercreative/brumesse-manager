@@ -47,7 +47,7 @@ DEFAULTS = {
 }
 
 
-machine_name = Cached(P.machine_name, 300)  # LocalHostName on macOS, the hostname elsewhere
+machine_name = Cached(lambda: P.machine_name(), 300)  # LocalHostName on macOS, the hostname elsewhere
 
 
 def _from_git():

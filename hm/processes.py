@@ -19,7 +19,7 @@ def _kind(cmd):
     for kind, rx in P.process_kinds:  # apps only this OS has (Ollama.app, Hermes.app, Brumesse.app)
         if re.match(rx, cmd):
             return kind
-    if re.search(r"[Pp]ython[0-9.]*$", exe) and re.search(r"^[^ ]+ [^ ]*manager\.py serve( |$)", cmd):
+    if re.search(r"[Pp]ython[0-9.]*$", exe) and re.search(r"^[^ ]+ (-[A-Za-z]+ )*[^ ]*manager\.py serve( |$)", cmd):
         return "manager"
     if re.match(r"^([^ ]*/)?ollama serve( |$)", cmd):
         return "ollama-server"
@@ -116,7 +116,7 @@ def list_units(s=None):
         if kind == "gateway" and gw["pid"] in pids:
             notes.append("%s service: Stop uses `hermes gateway stop` so it isn't restarted" % P.init_name)
         if kind == "manager":
-            notes.append("can't be stopped from here; quit the app instead")
+            notes.append("can't be stopped from here: it's what answers this window")
         result.append({
             "id": r, "kind": kind, "title": title, "pids": pids, "uptime": rp["uptime"],
             "mem_mb": sum(m["mem_mb"] for m in u["members"]),
