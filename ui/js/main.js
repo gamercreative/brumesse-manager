@@ -31,8 +31,17 @@ function renderDevices() {
 
 function statusFor(p) { return p && p.scope === "local" ? state.local : state.status; }
 
+// A page with `needs` shows only when the controlled machine lists that feature. A machine that
+// sends no feature list (Brumesse before 2.4) gets every page, as before.
+const hasFeature = (st, f) => !f || !st || !st.features || st.features.includes(f);
+
 function renderChrome() {
   const st = state.status;
+  for (const b of $$("#nav [data-page]")) {
+    const p = PAGES.find((x) => x.id === b.dataset.page);
+    b.classList.toggle("hidden", !hasFeature(statusFor(p), p.needs));
+  }
+  if (page && !hasFeature(statusFor(page), page.needs)) return showPage("overview");
   const title = page ? page.title : "";
   $("#pageTitle").textContent = title;
   const sub = page && page.subtitle ? page.subtitle(statusFor(page)) : "";

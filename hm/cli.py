@@ -33,8 +33,9 @@ def print_status():
         st["machine"], m["total_mb"] // 1024, m["free_percent"], m["swap_used_mb"]))
     for c in st["cards"]:
         print("  %-15s %s  %s" % (c["label"], "●" if c["running"] else "○", c["detail"]))
-    a = st["awake"]
-    print("  %-15s %s  %s" % ("stay awake", "●" if a["on"] else "○", "on with lid closed" if a["on"] else "normal sleep"))
+    a = st["awake"]  # None where the machine has no stay-awake mode
+    if a:
+        print("  %-15s %s  %s" % ("stay awake", "●" if a["on"] else "○", "on with lid closed" if a["on"] else "normal sleep"))
     ll = st["llama"]
     if ll["running"]:
         print("llama.cpp: %s%s" % (ll["local_url"], "   network: %s" % ll["lan_url"] if ll.get("lan_url") else ""))

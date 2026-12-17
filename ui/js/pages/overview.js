@@ -24,7 +24,7 @@ function memoryPanel(st) {
     <div class="stats" style="margin-top:14px">
       <div><b>${gb(m.total_mb)}</b><span>RAM</span></div>
       <div><b>${m.swap_used_mb == null ? "–" : gb(m.swap_used_mb)}</b><span>Swap</span></div>
-      <div><b>${m.gpu_limit_mb ? gb(m.gpu_limit_mb) : "default"}</b><span>GPU limit</span></div>
+      ${!st.features || st.features.includes("gpu_limit") ? `<div><b>${m.gpu_limit_mb ? gb(m.gpu_limit_mb) : "default"}</b><span>GPU limit</span></div>` : ""}
     </div>
     <div class="btns" style="margin-top:12px">${models.join("") || '<span class="hint">No model in memory</span>'}</div>
     ${st.network_exposed ? '<div class="hint" style="margin-top:10px">Ollama listens on all network interfaces, so devices on your network can use it.</div>' : ""}`;

@@ -69,3 +69,32 @@ def temp_config(data=None, machine="test-machine"):
                 mock.patch.object(paths, "PROJECT_DIR", os.path.join(d, "repo")), \
                 mock.patch.object(config, "machine_name", lambda: machine):
             yield path
+
+
+@contextlib.contextmanager
+def patched_platform(platform):
+    """Make every loaded hm module see `platform` as P (they import it by name)."""
+    patches = [mock.patch.object(m, "P", platform) for name, m in list(sys.modules.items())
+               if name.startswith("hm") and getattr(m, "P", None) is not None]
+    for p in patches:
+        p.start()
+    try:
+        yield platform
+    finally:
+        for p in reversed(patches):
+            p.stop()
+
+
+def linux_platform(files=None, home="/home/me"):
+    """A Linux backend that reads /proc, /etc and /sys from tests/fixtures/linux."""
+    from hm.platform.linux import Linux
+    table = {"/proc/meminfo": "linux/proc_meminfo.txt", "/proc/cpuinfo": "linux/proc_cpuinfo.txt",
+             "/etc/os-release": "linux/os_release.txt",
+             "/sys/class/dmi/id/sys_vendor": "linux/dmi_sys_vendor.txt",
+             "/sys/class/dmi/id/product_name": "linux/dmi_product_name.txt"}
+    table.update(files or {})
+
+    class FixtureLinux(Linux):
+        def read(self, path):
+            return fixture(table[path]) + "\n" if path in table else ""
+    return FixtureLinux(home=home)

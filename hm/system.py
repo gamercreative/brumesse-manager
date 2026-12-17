@@ -5,8 +5,8 @@ from .platform import P
 from .registry import action
 from .util import Cached
 
-total_ram_mb = Cached(P.total_ram_mb, 3600)
-machine_info = Cached(P.machine_info, 3600)
+total_ram_mb = Cached(lambda: P.total_ram_mb(), 3600)
+machine_info = Cached(lambda: P.machine_info(), 3600)
 
 
 def mac_info():
@@ -79,8 +79,8 @@ action("awake:off", scope="system", label="Stay awake off", needs="stay_awake")(
 
 # ---------------------------------------------------------------- network addresses
 
-lan_ip = Cached(P.lan_ip, 60)
-tailscale_ip = Cached(P.tailscale_ip, 120)
+lan_ip = Cached(lambda: P.lan_ip(), 60)
+tailscale_ip = Cached(lambda: P.tailscale_ip(), 120)
 
 
 def bonjour_host():
