@@ -1,0 +1,61 @@
+: open
+
+: keepalive
+
+: keepalive
+
+: keepalive
+
+id: 0
+data: {"event": "tool.started", "run_id": "run_4ceb7e996daf457f8ad74b4c4ff16106", "timestamp": 1797509707.3770611, "tool": "terminal", "preview": "pwd", "tool_call_id": "call_y8liwqat", "seq": 0}
+
+id: 1
+data: {"event": "tool.completed", "run_id": "run_4ceb7e996daf457f8ad74b4c4ff16106", "timestamp": 1797509707.4690912, "tool": "terminal", "duration": 0, "error": false, "tool_call_id": "call_y8liwqat", "preview": "", "seq": 1}
+
+id: 2
+data: {"event": "message.delta", "run_id": "run_4ceb7e996daf457f8ad74b4c4ff16106", "timestamp": 1797509709.09752, "delta": "\n\nCurrent", "seq": 2}
+
+id: 3
+data: {"event": "message.delta", "run_id": "run_4ceb7e996daf457f8ad74b4c4ff16106", "timestamp": 1797509709.142307, "delta": " working", "seq": 3}
+
+id: 4
+data: {"event": "message.delta", "run_id": "run_4ceb7e996daf457f8ad74b4c4ff16106", "timestamp": 1797509709.188528, "delta": " directory", "seq": 4}
+
+id: 5
+data: {"event": "message.delta", "run_id": "run_4ceb7e996daf457f8ad74b4c4ff16106", "timestamp": 1797509709.2333791, "delta": " is", "seq": 5}
+
+id: 6
+data: {"event": "message.delta", "run_id": "run_4ceb7e996daf457f8ad74b4c4ff16106", "timestamp": 1797509709.2802079, "delta": " /", "seq": 6}
+
+id: 7
+data: {"event": "message.delta", "run_id": "run_4ceb7e996daf457f8ad74b4c4ff16106", "timestamp": 1797509709.325299, "delta": "home", "seq": 7}
+
+id: 8
+data: {"event": "message.delta", "run_id": "run_4ceb7e996daf457f8ad74b4c4ff16106", "timestamp": 1797509709.371777, "delta": "/", "seq": 8}
+
+id: 9
+data: {"event": "message.delta", "run_id": "run_4ceb7e996daf457f8ad74b4c4ff16106", "timestamp": 1797509709.417019, "delta": "u", "seq": 9}
+
+id: 10
+data: {"event": "message.delta", "run_id": "run_4ceb7e996daf457f8ad74b4c4ff16106", "timestamp": 1797509709.463857, "delta": "s", "seq": 10}
+
+id: 11
+data: {"event": "message.delta", "run_id": "run_4ceb7e996daf457f8ad74b4c4ff16106", "timestamp": 1797509709.509247, "delta": "e", "seq": 11}
+
+id: 12
+data: {"event": "message.delta", "run_id": "run_4ceb7e996daf457f8ad74b4c4ff16106", "timestamp": 1797509709.554986, "delta": "r", "seq": 12}
+
+id: 13
+data: {"event": "message.delta", "run_id": "run_4ceb7e996daf457f8ad74b4c4ff16106", "timestamp": 1797509709.601244, "delta": "", "seq": 13}
+
+id: 14
+data: {"event": "message.delta", "run_id": "run_4ceb7e996daf457f8ad74b4c4ff16106", "timestamp": 1797509709.64869, "delta": "", "seq": 14}
+
+id: 15
+data: {"event": "message.delta", "run_id": "run_4ceb7e996daf457f8ad74b4c4ff16106", "timestamp": 1797509709.695758, "delta": ".", "seq": 15}
+
+id: 16
+data: {"event": "run.completed", "run_id": "run_4ceb7e996daf457f8ad74b4c4ff16106", "timestamp": 1797509709.8184152, "output": "Current working directory is /home/user.", "usage": {"input_tokens": 24696, "output_tokens": 99, "total_tokens": 24795}, "runtime": {"provider": "", "model": "", "route_source": "global"}, "completed": true, "partial": false, "interrupted": false, "seq": 16}
+
+: stream closed
+

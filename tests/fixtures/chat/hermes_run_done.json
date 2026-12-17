@@ -1,0 +1,22 @@
+{
+  "object": "hermes.run",
+  "model": "hermes-agent",
+  "runtime": {
+    "provider": "",
+    "model": "",
+    "route_source": "global"
+  },
+  "created_at": 1797509672.909246,
+  "pending_controls": [],
+  "run_id": "run_4ceb7e996daf457f8ad74b4c4ff16106",
+  "status": "completed",
+  "session_id": "brumesse-0123456789ab",
+  "admission_id": "54c61fce94fb413a9c5fd9ed80da95d8",
+  "execution_generation": 1,
+  "output": "Current working directory is /home/user.",
+  "usage": {
+    "input_tokens": 24696,
+    "output_tokens": 99,
+    "total_tokens": 24795
+  }
+}

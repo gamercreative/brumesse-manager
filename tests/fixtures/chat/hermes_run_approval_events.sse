@@ -1,0 +1,172 @@
+: open
+
+id: 0
+data: {"event": "tool.started", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509718.126529, "tool": "terminal", "preview": "find /tmp/empty_dir -maxdepth 0 -delete", "tool_call_id": "call_iupdu0tb", "seq": 0}
+
+id: 1
+data: {"event": "approval.request", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509718.1800241, "kind": "approval", "prompt_id": "50827ad449db411987a5d726898fd764", "execution_generation": 1, "command": "find /tmp/empty_dir -maxdepth 0 -delete", "description": "find -delete", "choices": ["once", "deny", "session", "always"], "seq": 1}
+
+id: 2
+data: {"event": "approval.settled", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509718.464031, "prompt_id": "50827ad449db411987a5d726898fd764", "execution_generation": 1, "seq": 2}
+
+id: 3
+data: {"event": "tool.completed", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509718.478264, "tool": "terminal", "duration": 0, "error": true, "tool_call_id": "call_iupdu0tb", "preview": "", "seq": 3}
+
+id: 4
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509721.650383, "delta": "\n\nCommand", "seq": 4}
+
+id: 5
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509721.699164, "delta": " was", "seq": 5}
+
+id: 6
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509721.746868, "delta": " denied", "seq": 6}
+
+id: 7
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509721.794794, "delta": ".", "seq": 7}
+
+id: 8
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509721.843441, "delta": " The", "seq": 8}
+
+id: 9
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509721.8921049, "delta": " system", "seq": 9}
+
+id: 10
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509721.942202, "delta": " has", "seq": 10}
+
+id: 11
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509721.990485, "delta": " blocked", "seq": 11}
+
+id: 12
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.0398479, "delta": " this", "seq": 12}
+
+id: 13
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.0894542, "delta": " destructive", "seq": 13}
+
+id: 14
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.138431, "delta": " action", "seq": 14}
+
+id: 15
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.186849, "delta": " because", "seq": 15}
+
+id: 16
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.234956, "delta": " the", "seq": 16}
+
+id: 17
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.283745, "delta": " user", "seq": 17}
+
+id: 18
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.331281, "delta": " did", "seq": 18}
+
+id: 19
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.380377, "delta": " not", "seq": 19}
+
+id: 20
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.427511, "delta": " provide", "seq": 20}
+
+id: 21
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.476316, "delta": " explicit", "seq": 21}
+
+id: 22
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.524569, "delta": " consent", "seq": 22}
+
+id: 23
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.570944, "delta": " for", "seq": 23}
+
+id: 24
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.619336, "delta": " deleting", "seq": 24}
+
+id: 25
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.66462, "delta": " files", "seq": 25}
+
+id: 26
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.712728, "delta": "/d", "seq": 26}
+
+id: 27
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.7587469, "delta": "irect", "seq": 27}
+
+id: 28
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.806356, "delta": "ories", "seq": 28}
+
+id: 29
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.8539789, "delta": ".", "seq": 29}
+
+id: 30
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.947872, "delta": " \n\nIf", "seq": 30}
+
+id: 31
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509722.9936252, "delta": " you", "seq": 31}
+
+id: 32
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.041507, "delta": " want", "seq": 32}
+
+id: 33
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.089199, "delta": " me", "seq": 33}
+
+id: 34
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.136857, "delta": " to", "seq": 34}
+
+id: 35
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.184386, "delta": " proceed", "seq": 35}
+
+id: 36
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.2308211, "delta": " with", "seq": 36}
+
+id: 37
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.277303, "delta": " that", "seq": 37}
+
+id: 38
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.323539, "delta": " deletion", "seq": 38}
+
+id: 39
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.3698251, "delta": ",", "seq": 39}
+
+id: 40
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.418432, "delta": " please", "seq": 40}
+
+id: 41
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.465514, "delta": " confirm", "seq": 41}
+
+id: 42
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.5168462, "delta": " explicitly", "seq": 42}
+
+id: 43
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.568248, "delta": " that", "seq": 43}
+
+id: 44
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.618544, "delta": " it", "seq": 44}
+
+id: 45
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.66991, "delta": "'s", "seq": 45}
+
+id: 46
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.719769, "delta": " okay", "seq": 46}
+
+id: 47
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.766517, "delta": " to", "seq": 47}
+
+id: 48
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.8133, "delta": " delete", "seq": 48}
+
+id: 49
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.8600729, "delta": " the", "seq": 49}
+
+id: 50
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.90673, "delta": " directory", "seq": 50}
+
+id: 51
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509723.9537978, "delta": " and", "seq": 51}
+
+id: 52
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509724.001624, "delta": " its", "seq": 52}
+
+id: 53
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509724.047938, "delta": " contents", "seq": 53}
+
+id: 54
+data: {"event": "message.delta", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509724.09507, "delta": ".", "seq": 54}
+
+id: 55
+data: {"event": "run.completed", "run_id": "run_2153d03e832243738f121210f43d78dc", "timestamp": 1797509724.21595, "output": "Command was denied. The system has blocked this destructive action because the user did not provide explicit consent for deleting files/directories. \n\nIf you want me to proceed with that deletion, please confirm explicitly that it's okay to delete the directory and its contents.", "usage": {"input_tokens": 24934, "output_tokens": 228, "total_tokens": 25162}, "runtime": {"provider": "", "model": "", "route_source": "global"}, "completed": true, "partial": false, "interrupted": false, "seq": 55}
+
+: stream closed
+
