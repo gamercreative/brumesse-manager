@@ -2,7 +2,7 @@
 
 *Brume* is French for mist. Brumesse is the manager for the local model stack (it was called Hermes Manager until 2.1).
 
-One window for the local model stack on each Mac: **Ollama**, the **llama.cpp server** with saved
+One window for the local model stack on each machine: **Ollama**, the **llama.cpp server** with saved
 presets, your **GGUF files and Ollama models**, **Hermes** (gateway and desktop), and the apps that
 use the models (**Qwen Code**, **Continue**, anything OpenAI-compatible). Macs can be linked so one
 runs the models (the Pro) and another controls it (the Air).
@@ -14,8 +14,8 @@ The window is a translucent macOS window with a sidebar:
 | Overview | status cards with start/stop, settings out of sync, memory, stay awake, startup and watchdog, related processes |
 | llama.cpp | server status and every URL to reach it, preset editor with the exact command, benchmark |
 | Models | GGUF files with what the file contains (context, MoE, engram, MTP, vision); Ollama models with Load, Use for Hermes, Run in llama.cpp, Pull, Delete |
-| Clients | every endpoint on this Mac and linked Macs, a reachability test, and setup for Qwen Code, Hermes, Continue and any app |
-| Devices | this Mac's addresses, “let other Macs control this one”, linked Macs, and what a linked Mac may do |
+| Clients | every endpoint on this machine and linked machines, a reachability test, and setup for Qwen Code, Hermes, Continue and any app |
+| Devices | this machine's addresses, “let other machines control this one”, linked machines, and what a linked machine may do |
 | Settings | Ollama and Hermes, engines, startup (per machine, stored in `config.json`, see below) |
 | Logs | llama.cpp, Ollama, gateway, Hermes and manager logs |
 
@@ -67,37 +67,55 @@ renames the old one `config.json.moved`). If git already deleted it, the last co
 recovered from git history. The format is unchanged (`defaults` plus `machines.<name>`), so you
 can copy one machine's file to another.
 
-## Linking Macs: runner and configurator
+## Linking machines: runner and configurator
 
-Each Mac runs its own manager and works on its own. Linking is optional.
+Each machine runs its own Brumesse and works on its own. Linking is optional. A *runner* answers
+requests (the Pro, a Linux box); a *configurator* controls it (the Air, the one with the window).
 
-1. On the Pro: **Devices → Let other Macs control this one** → on. The Pro now answers on port
-   8766 (change it there) and shows a **pairing key** and the addresses to use. macOS may ask
-   whether Python may accept incoming connections: allow it.
-2. On the Air: **Devices → Control another Mac** → enter one of the Pro's addresses
+**A Mac runner:**
+
+1. On the Pro: **Devices → Let other machines control this one** → on. The Pro now answers on
+   port 8766 (change it there) and shows a **pairing key** and the addresses to use. macOS may
+   ask whether Python may accept incoming connections: allow it.
+2. On the Air: **Devices → Control another machine** → enter one of the Pro's addresses
    (`akrams-MacBook-Pro.local`, its Tailscale IP, or its Wi-Fi IP) and the key → **Link**.
-3. The sidebar now has a switch: **This Mac | Pro**. With Pro selected, Overview, llama.cpp,
-   Models and Logs show and control the Pro.
 
-What the Air may do on the Pro (the Devices page lists every action):
+**A Linux runner** (after *Setting up a Linux machine*), over SSH:
+
+    ./manager.py runner on      # listens on this machine's Tailscale address, port 8766
+    ./manager.py pair           # prints the address and the pairing key to enter on the Air
+
+Then on the Air: **Devices → Control another machine**, with that address and key.
+
+The sidebar then has a switch: **This machine | Pro | lab-main**. With a linked machine selected,
+Overview, llama.cpp, Models and Logs show and control it; pages it can't use (Fans on Linux) hide.
+
+Where the runner listens is **Listen on** on the Devices page (`runner_bind` in `config.json`): an
+address, or `tailscale` for this machine's Tailscale address. Left empty it means `0.0.0.0` (every
+network) on a Mac, as before, and `tailscale` on Linux, so a Linux box never answers the LAN unless
+you ask it to. If Tailscale isn't up yet, the runner waits and tries again every 15 seconds; it
+never falls back to listening everywhere. `manager.py runner` shows what it's doing.
+
+What the Air may do on a linked machine (the Devices page lists every action):
 
 - **Allowed**: start, stop and restart Ollama, llama.cpp and the gateway; load, unload and pull
   Ollama models; create, edit, switch and benchmark llama.cpp presets; read the llama.cpp and
   Ollama logs.
-- **Only on the Pro itself**: settings, GPU memory limit, stay awake, start at login, Start all /
-  Stop all, Apply, deleting models, which model Hermes uses, the Hermes desktop app, killing
+- **Only on that machine itself**: settings, GPU memory limit, stay awake, start at login, Start
+  all / Stop all, Apply, deleting models, which model Hermes uses, the Hermes desktop app, killing
   processes, pairing keys and client setup.
-- Presets edited from the Air may only use model files inside the Pro's models folder or Ollama's
-  storage, and their **extra arguments** can only be changed on the Pro, because llama-server
-  arguments can name any file or folder.
+- Presets edited from the Air may only use model files inside the linked machine's models folder
+  or Ollama's storage, and their **extra arguments** can only be changed on that machine, because
+  llama-server arguments can name any file or folder.
 
 Security: the runner only listens when you turn it on, and every request must be signed with the
 pairing key (HMAC-SHA256 over the method, path, time, a one-time nonce and the body). The key
 itself never crosses the network, a captured request can't be replayed, and wrong signatures are
-slowed down. Both Macs must run the same Brumesse version (2.2 or later). The key stays in each Mac's
-`~/Library/Application Support/Brumesse/remote.json` (mode 600), never in `config.json`, and
-the window never sends it to the page: the Air's manager adds it when it forwards a request.
-**New key** unlinks every Mac at once. Over Tailscale the traffic is encrypted; over Wi-Fi it is
+slowed down. Linked machines must run Brumesse 2.2 or later. The key stays in each machine's
+state folder (`remote.json`, mode 600: `~/Library/Application Support/Brumesse` on a Mac,
+`~/.local/state/brumesse` on Linux), never in `config.json`, and the window never sends it to the
+page: the Air's manager adds it when it forwards a request. **New key** (or `manager.py pair
+--new`) unlinks every machine at once. Over Tailscale the traffic is encrypted; over Wi-Fi it is
 plain HTTP, so link over Wi-Fi only on networks you trust.
 
 ## Connecting apps (Clients page)
@@ -105,17 +123,17 @@ plain HTTP, so link over Wi-Fi only on networks you trust.
 Every engine speaks the OpenAI API at `<base URL>/v1`. An app needs three values: the **base
 URL**, the **model name**, and an **API key** (any text when the server has none).
 
-- **Endpoints** lists llama.cpp and Ollama on this Mac and on each linked Mac, with the URL this
-  Mac should use and the models each serves. **Test from this Mac** checks that it answers.
-  An endpoint on another Mac is only reachable when its server listens on the network: llama.cpp
+- **Endpoints** lists llama.cpp and Ollama on this machine and on each linked machine, with the URL this
+  machine should use and the models each serves. **Test from this machine** checks that it answers.
+  An endpoint on another machine is only reachable when its server listens on the network: llama.cpp
   presets have **Who can connect → Every device on the network**; Ollama needs **Expose Ollama to
   the network** in the Ollama app's settings.
-- **Qwen Code**: **Add to Qwen Code on this Mac** writes an OpenAI provider into
+- **Qwen Code**: **Add to Qwen Code on this machine** writes an OpenAI provider into
   `~/.qwen/settings.json` (model, base URL, context window, key in `env`) and can make it the
   default. A backup of the file is kept next to it (last 5). In Qwen Code, switch with `/model`.
   Remove takes it out again.
-- **Hermes**: **Point Hermes at …** makes Hermes on this Mac use that endpoint, for example the
-  Air's Hermes running on the Pro's llama.cpp. **Use Ollama on this Mac instead** switches back.
+- **Hermes**: **Point Hermes at …** makes Hermes on this machine use that endpoint, for example the
+  Air's Hermes running on the Pro's llama.cpp. **Use Ollama on this machine instead** switches back.
   Settings → **Hermes uses** shows which one is active.
 - **Continue** (VS Code): a ready-to-paste block for `~/.continue/config.yaml`.
 - **Any app**: the three values, a `curl` test, a Python example with the `openai` package, and
@@ -140,7 +158,7 @@ URL**, the **model name**, and an **API key** (any text when the server has none
 ## Models and tuned presets
 
 **Tuned preset** (GGUF files) and **Run in llama.cpp** (Ollama models) read the model file's
-header and build a preset for this Mac:
+header and build a preset for this machine:
 
 - **Context**: the largest step that fits in the GPU's share of memory next to the weights,
   counting only the layers that keep a cache (Qwen3.5/4 hybrids cache 1 layer in 4; sliding-window
@@ -204,7 +222,7 @@ python3 manager.py use "qwen4"       # run a llama.cpp preset and make it the de
 python3 manager.py llama-cmd qwen4   # print a preset's llama-server command
 python3 manager.py bench llama
 python3 manager.py login on|off
-python3 manager.py actions           # every action and whether a linked Mac may run it
+python3 manager.py actions           # every action and whether a linked machine may run it
 ```
 
 ## How it's built (and how to extend it)
@@ -217,7 +235,7 @@ manager.py            entry point (terminal and the app)
 config.example.json   what config.json looks like; your settings live outside the repo (below)
 hm/
   platform/           what differs per OS: base.py (shared POSIX parts), darwin.py (macOS), linux.py (systemd)
-  registry.py         actions and status cards, and which actions a linked Mac may run
+  registry.py         actions and status cards, and which actions a linked machine may run
   config.py paths.py  settings layers, every file location
   system.py           memory, GPU limit, stay awake, network addresses
   ollama.py           Ollama: environment, models, load/unload, pull/delete, its cards and actions
@@ -226,7 +244,7 @@ hm/
   hermes.py           Hermes config, gateway and desktop
   engines.py          one engine at a time
   lifecycle.py        Apply, Start all, Stop all, start at login, watchdog
-  remote.py           runner (answers linked Macs) and links (the Macs this one controls)
+  remote.py           runner (answers linked machines) and links (the Macs this one controls)
   clients.py          endpoints and client setup (Qwen Code, Hermes)
   status.py server.py the status payload and the HTTP API
 ui/
@@ -241,7 +259,7 @@ install-linux.sh      the systemd user service on Linux; linux/ollama-helper is 
 
 To add an engine (LM Studio, MLX, vLLM, …): write `hm/<engine>.py`, register a card with
 `@component("key", "Label", order)` and its actions with `@action("start:key", scope="engine")`
-(or `scope="system"` for anything a linked Mac must not do), and import it in `hm/server.py`. If it needs an OS command, add it to `hm/platform/` and call
+(or `scope="system"` for anything a linked machine must not do), and import it in `hm/server.py`. If it needs an OS command, add it to `hm/platform/` and call
 it through `P`; an action only some machines can do takes `needs="<feature>"`. The
 Overview shows the card with Start, Restart and Stop, the terminal gets `start key`, and linked
 Macs get exactly the actions marked `engine`. A new page is one file in `ui/js/pages/` added to
