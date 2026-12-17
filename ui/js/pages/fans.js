@@ -127,7 +127,7 @@ function trendTip(svg, clientX) {
 }
 
 export default {
-  id: "fans", title: "Fans", icon: "fan", scope: "target", interval: 3000,
+  id: "fans", title: "Fans", icon: "fan", scope: "target", needs: "fans", interval: 3000,
   subtitle: () => "Fan speeds, temperatures, and manual fan control",
   mount(el) {
     root = el;
