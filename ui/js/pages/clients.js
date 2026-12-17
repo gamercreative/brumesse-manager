@@ -12,9 +12,9 @@ function endpointCard(e) {
     <div class="url"><code>${esc(e.url)}</code>${copyBtn(e.url)}</div>
     <div class="btns">${(e.models || []).slice(0, 6).map((m) => `<span class="pill">${esc(m)}</span>`).join("")}${(e.models || []).length > 6 ? `<span class="faint">+${e.models.length - 6} more</span>` : ""}</div>
     <div class="btns"><span class="hint">${k(e.ctx)} context${e.key ? " · API key set" : ""}</span><div class="spacer"></div>
-      <button class="btn small" data-test="${esc(e.id)}">Test from this Mac</button></div>
+      <button class="btn small" data-test="${esc(e.id)}">Test from this machine</button></div>
     <div class="hint" data-test-result="${esc(e.id)}">${e.reachable ? "" : e.engine === "Ollama"
-      ? `Ollama only answers ${esc(e.machine)} itself. To share it, turn on “Expose Ollama to the network” in the Ollama app's settings on that Mac.`
+      ? `Ollama only answers ${esc(e.machine)} itself. To share it, turn on “Expose Ollama to the network” in the Ollama app's settings on that machine.`
       : `This server only answers ${esc(e.machine)} itself. Set “Who can connect” to every device in its llama.cpp preset.`}</div>
   </div>`;
 }
@@ -28,7 +28,7 @@ const chosen = () => {
 
 function chooser() {
   const eps = (data.endpoints || []).filter((e) => !e.error);
-  if (!eps.length) return `<div class="notice">${icon("info")}<div>No engine is running yet. Start llama.cpp or Ollama (here or on a linked Mac) and its endpoint shows up here.</div></div>`;
+  if (!eps.length) return `<div class="notice">${icon("info")}<div>No engine is running yet. Start llama.cpp or Ollama (here or on a linked machine) and its endpoint shows up here.</div></div>`;
   const { ep, model, ctx } = chosen();
   return `<form class="fields" id="chooser" onsubmit="return false">
     <label class="field">Endpoint<select name="endpoint">${eps.map((e) => `<option value="${esc(e.id)}" ${e.id === ep.id ? "selected" : ""}>${esc(e.engine)} · ${esc(e.where)}</option>`).join("")}</select></label>
@@ -43,30 +43,30 @@ function qwenTab(c) {
       endpoint above (a backup of the file is kept next to it). In Qwen Code, switch with <code>/model</code>, or restart it.</p>
     ${q.error ? `<div class="notice warn">${icon("alert")}<div>${esc(q.error)}</div></div>` : ""}
     <div class="btns" style="margin:10px 0 14px">
-      <button class="btn primary" id="qwenAdd" ${c.ep && c.ep.reachable ? "" : "disabled"}>${icon("plus")}Add to Qwen Code on this Mac</button>
+      <button class="btn primary" id="qwenAdd" ${c.ep && c.ep.reachable ? "" : "disabled"}>${icon("plus")}Add to Qwen Code on this machine</button>
       <label class="switch"><input type="checkbox" id="qwenDefault" checked><span class="text">Make it the default model</span></label></div>
     ${q.providers.length ? `<div class="table-wrap"><table><thead><tr><th>Model</th><th>Base URL</th><th class="num">Context</th><th></th></tr></thead><tbody>
       ${q.providers.map((p) => `<tr><td><b>${esc(p.id)}</b> ${p.default ? '<span class="pill accent">default</span>' : ""}
           ${p.managed ? "" : '<span class="pill" title="added outside the manager">manual</span>'}<div class="faint">${esc(p.name || "")}</div></td>
         <td><code>${esc(p.baseUrl)}</code></td><td class="num">${k(p.ctx)}</td>
         <td><div class="btns"><button class="btn small danger" data-qwen-remove="${esc(p.baseUrl)}" data-model="${esc(p.id)}">Remove</button></div></td></tr>`).join("")}
-      </tbody></table></div>` : `<div class="empty">${q.exists ? "No OpenAI-compatible providers in Qwen Code yet." : "Qwen Code hasn't been set up on this Mac yet; adding a provider creates its settings file."}</div>`}`;
+      </tbody></table></div>` : `<div class="empty">${q.exists ? "No OpenAI-compatible providers in Qwen Code yet." : "Qwen Code hasn't been set up on this machine yet; adding a provider creates its settings file."}</div>`}`;
 }
 
 function hermesTab(c) {
   const h = data.hermes;
-  if (!h.installed) return `<div class="notice">${icon("info")}<div>Hermes isn't installed on this Mac. Install it, then come back to point it at an endpoint.</div></div>`;
+  if (!h.installed) return `<div class="notice">${icon("info")}<div>Hermes isn't installed on this machine. Install it, then come back to point it at an endpoint.</div></div>`;
   const cfg = h.config || {};
   return `<p class="hint" style="margin-top:0">Hermes uses one model at a time. The manager writes it with <code>hermes config set</code> and restarts the
-      gateway if it is running. Use an endpoint to run Hermes on this Mac with a model on another Mac.</p>
+      gateway if it is running. Use an endpoint to run Hermes on this machine with a model on another machine.</p>
     <dl class="kv" style="margin:12px 0">
       <dt>Hermes uses</dt><dd>${h.backend === "endpoint" ? `<span class="pill accent">endpoint</span> <code>${esc(h.endpoint)}</code> · ${esc(h.endpoint_model)} · ${k(h.endpoint_ctx)}`
-        : `<span class="pill">Ollama on this Mac</span> ${esc(h.ollama_model)}`}</dd>
+        : `<span class="pill">Ollama on this machine</span> ${esc(h.ollama_model)}`}</dd>
       <dt>Hermes config now</dt><dd class="faint">${esc(cfg["model.provider"] || "?")} · ${esc(cfg["model.base_url"] || "?")} · ${esc(cfg["model.default"] || "?")} · ${esc(cfg["model.context_length"] || "?")}</dd>
     </dl>
     <div class="btns">
       <button class="btn primary" id="hermesEndpoint" ${c.ep && c.ep.reachable ? "" : "disabled"}>Point Hermes at ${esc(c.model || "this endpoint")}</button>
-      <button class="btn" id="hermesOllama">Use Ollama on this Mac instead</button></div>`;
+      <button class="btn" id="hermesOllama">Use Ollama on this machine instead</button></div>`;
 }
 
 function continueTab(c) {
@@ -80,7 +80,7 @@ function continueTab(c) {
     defaultCompletionOptions:
       contextLength: ${c.ctx}
     roles: [chat, edit, apply]`;
-  return `<p class="hint" style="margin-top:0">Continue (VS Code) reads <code>~/.continue/config.yaml</code>${data.continue ? "" : " (not found on this Mac yet)"}.
+  return `<p class="hint" style="margin-top:0">Continue (VS Code) reads <code>~/.continue/config.yaml</code>${data.continue ? "" : " (not found on this machine yet)"}.
       Paste this under <code>models:</code>. For tab completion, a small fast model works best: add <code>autocomplete</code> to its roles.</p>
     <pre>${esc(yaml)}</pre><div class="btns" style="margin-top:8px">${copyBtn(yaml, " Copy YAML")}</div>`;
 }
@@ -107,7 +107,7 @@ function render() {
   if (!root || !data) return;
   const eps = data.endpoints || [];
   setHTML($("#endpoints", root), eps.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">${eps.map(endpointCard).join("")}</div>`
-    : `<div class="empty">No engines running on this Mac or linked Macs.</div>`);
+    : `<div class="empty">No engines running on this machine or linked machines.</div>`);
   setHTML($("#chooserBox", root), chooser());
   const c = chosen();
   $("#tabs", root).querySelectorAll("button").forEach((b) => b.classList.toggle("sel", b.dataset.tab === tab));
@@ -123,11 +123,11 @@ async function refresh() {
 
 export default {
   id: "clients", title: "Clients", icon: "plug", scope: "local", interval: 15000,
-  subtitle: () => "Connect Qwen Code, Hermes, Continue or any OpenAI-compatible app on this Mac to a model",
+  subtitle: () => "Connect Qwen Code, Hermes, Continue or any OpenAI-compatible app on this machine to a model",
   mount(el) {
     root = el;
     el.innerHTML = `<section class="glass panel">
-        <div class="panel-head"><h2>Endpoints</h2><span class="hint">every running engine on this Mac and on linked Macs</span>
+        <div class="panel-head"><h2>Endpoints</h2><span class="hint">every running engine on this machine and on linked machines</span>
           <div class="spacer"></div><button class="btn small ghost" id="clientsReload">${icon("restart")}Refresh</button></div>
         <div id="endpoints"><div class="empty">Looking for engines…</div></div></section>
       <section class="glass panel">

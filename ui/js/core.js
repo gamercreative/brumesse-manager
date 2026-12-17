@@ -3,8 +3,8 @@
 export const TOKEN = document.querySelector('meta[name="hm-token"]').content;
 
 export const state = {
-  status: null,        // status of the Mac being controlled (this Mac or a linked one)
-  local: null,         // status of this Mac (for local-only pages)
+  status: null,        // status of the machine being controlled (this machine or a linked one)
+  local: null,         // status of this machine (for local-only pages)
   target: "local",     // "local" or a link id
   links: [],
   page: "overview",
@@ -15,10 +15,10 @@ export const emit = (name, detail) => bus.dispatchEvent(new CustomEvent(name, { 
 export const on = (name, fn) => bus.addEventListener(name, (e) => fn(e.detail));
 
 export const isRemote = () => state.target !== "local";
-export const targetName = () => isRemote() ? (state.links.find((l) => l.id === state.target) || {}).name || "linked Mac" : "this Mac";
+export const targetName = () => isRemote() ? (state.links.find((l) => l.id === state.target) || {}).name || "linked machine" : "this machine";
 
-// api(path)            -> the Mac being controlled (through this Mac's manager when it's a linked one)
-// api(path, body, {local: true}) -> always this Mac
+// api(path)            -> the machine being controlled (through this machine's manager when it's a linked one)
+// api(path, body, {local: true}) -> always this machine
 export async function api(path, body, opts = {}) {
   const prefix = !opts.local && isRemote() ? `/api/link/${encodeURIComponent(state.target)}` : "";
   const init = { headers: { "X-Token": TOKEN, "Content-Type": "application/json" } };
@@ -136,5 +136,5 @@ export function copyBtn(text, label = "") {
 }
 
 export function lockedNote(what) {
-  return `<div class="notice">${icon("lock")}<div>${esc(what)} can only be changed on that Mac itself. Linked Macs control engines, presets and models, not system settings.</div></div>`;
+  return `<div class="notice">${icon("lock")}<div>${esc(what)} can only be changed on that machine itself. Linked machines control engines, presets and models, not system settings.</div></div>`;
 }

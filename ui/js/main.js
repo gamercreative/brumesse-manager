@@ -18,13 +18,13 @@ let page = null, pageTimer = null, lastFinished = null, remoteError = null, acti
 
 function buildNav() {
   $("#nav").innerHTML = PAGES.map((p) => `<button data-page="${p.id}">${icon(p.icon)}<span>${esc(p.title)}</span>
-    ${p.scope === "local" ? '<span class="tag">this Mac</span>' : ""}</button>`).join("");
+    ${p.scope === "local" ? '<span class="tag">this machine</span>' : ""}</button>`).join("");
 }
 
 function renderDevices() {
-  const opts = [{ id: "local", name: "This Mac" }, ...state.links];
+  const opts = [{ id: "local", name: "This machine" }, ...state.links];
   $("#deviceSeg").innerHTML = opts.map((o) => `<button data-target="${esc(o.id)}" class="${o.id === state.target ? "sel" : ""}"
-    title="${esc(o.id === "local" ? "Control this Mac" : "Control " + o.name + " (" + (o.url || "") + ")")}">
+    title="${esc(o.id === "local" ? "Control this machine" : "Control " + o.name + " (" + (o.url || "") + ")")}">
     <span class="dot ${o.id === state.target ? (o.id !== "local" && remoteError ? "bad" : "on") : ""}"></span>${esc(o.name)}</button>`).join("");
   $(".devices-switch").classList.toggle("hidden", state.links.length === 0);
 }
@@ -49,7 +49,7 @@ function renderChrome() {
     ? `<span style="color:var(--bad)">Can't reach ${esc(targetName())}: ${esc(remoteError)}</span>`
     : esc(sub || (st ? (isRemote() ? `Controlling ${st.machine} over the network` : st.machine) : "Connecting…"));
   $("#topActions").innerHTML = isRemote()
-    ? `<span class="pill accent">${icon("link")} ${esc(targetName())}</span><button class="btn" data-target="local">Back to this Mac</button>`
+    ? `<span class="pill accent">${icon("link")} ${esc(targetName())}</span><button class="btn" data-target="local">Back to this machine</button>`
     : (st ? actionBtn("up", "Start all", "primary", "play") + actionBtn("down", "Stop all", "", "stop") : "");
   const l = state.local;
   if (l) {
@@ -128,7 +128,7 @@ function switchTarget(id) {
   remoteError = null;
   lastFinished = null;
   renderDevices();
-  // pages about this Mac only (Clients, Devices, Settings) don't change with the target
+  // pages about this machine only (Clients, Devices, Settings) don't change with the target
   showPage(page && (page.scope !== "local" || !isRemote()) ? page.id : "overview");
   pollStatus();
 }
@@ -167,7 +167,7 @@ showPage((location.hash || "#" + store.get("page", "overview")).slice(1));
 })();
 setInterval(pollStatus, 2000);
 setInterval(pollLocal, 5000);
-// The app's menu-bar items call act('start:llama') and friends: always on this Mac.
+// The app's menu-bar items call act('start:llama') and friends: always on this machine.
 window.act = async (name) => {
   try { await api("/api/action", { name }, { local: true }); } catch (e) { toast(e.message); }
   emit("refresh");

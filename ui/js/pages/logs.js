@@ -24,7 +24,7 @@ async function refresh() {
 
 export default {
   id: "logs", title: "Logs", icon: "logs", scope: "target", interval: 3000,
-  subtitle: () => isRemote() ? "llama.cpp and Ollama logs of the linked Mac" : "Live logs from every part of the stack",
+  subtitle: () => isRemote() ? "llama.cpp and Ollama logs of the linked machine" : "Live logs from every part of the stack",
   mount(el) {
     root = el;
     el.innerHTML = `<section class="glass panel">

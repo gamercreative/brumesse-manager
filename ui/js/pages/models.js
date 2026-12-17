@@ -51,7 +51,7 @@ async function refresh() {
   try { lib = await api("/api/library"); }
   catch (e) { setHTML($("#gguf", root), `<div class="empty">${esc(e.message)}</div>`); return; }
   if (!root) return;
-  setHTML($("#ggufRoot", root), `Scanned <code>${esc(lib.gguf.root)}</code> · split files show as one model · a tuned preset reads the file to pick context, engram, MTP and vision settings for this Mac.`);
+  setHTML($("#ggufRoot", root), `Scanned <code>${esc(lib.gguf.root)}</code> · split files show as one model · a tuned preset reads the file to pick context, engram, MTP and vision settings for this machine.`);
   setHTML($("#gguf", root), ggufTable(lib.gguf));
   const o = lib.ollama;
   setHTML($("#ollamaInfo", root), o.models.length ? `${o.models.length} models · ${o.total_gb} GB on disk · GGUF models also run in llama.cpp without a copy` : "");
