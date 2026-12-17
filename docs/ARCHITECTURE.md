@@ -173,3 +173,23 @@ only appear or disappear through the manifest; their JS stays in `ui/js/pages/`.
 Unverified, because no Linux machine was reachable: every parser against real output (the
 fixtures are hand-written to the documented formats; `tests/fixtures/linux/capture.sh` replaces
 them), the helper and sudo rule, `install-linux.sh`, systemd-run, journal access, and a reboot.
+
+**Phase D (runner and pairing).** `manager.py runner [on|off]`, `pair`, `pair --new`, `runner_bind`.
+
+- One loop instead of two mechanisms: the server re-syncs the runner with the settings every 15 s.
+  That makes `runner on|off` from a terminal (another process) take effect, and it is also the
+  Tailscale retry. No IPC, no file watcher, no extra timer.
+- `runner_bind` empty means the platform default: `0.0.0.0` on macOS (unchanged for existing
+  Macs), `tailscale` on Linux. With `tailscale` and no address, the runner stays off, logs once and
+  retries. A socket already bound to the Tailscale address is kept if Tailscale blips; a socket
+  opened for any other bind (say `0.0.0.0` before the setting changed) is closed, so it can
+  never silently stay on every interface.
+- `pair` shows the addresses that match the bind (only the Tailscale address on Linux) and the
+  key, creating one if there is none; `pair --new` replaces it and says that linked machines must
+  re-link. Printing the key in a terminal is deliberate: it is what you type on the Air.
+- Text that can describe any machine says "machine"; Mac-only things (stay awake, fans, the Mac
+  window that controls others) still say Mac. The version is 2.4: Linux support and new keys.
+- Checked: two local instances on test ports with temporary HOMEs (runner on loopback). The
+  configurator linked to the runner from the Devices page, the switcher showed it, `stop:llama`
+  and `start:llama` ran on the runner, a system action was refused. Unverified: the same against
+  lab-main over Tailscale.

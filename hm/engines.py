@@ -1,5 +1,5 @@
 """Rules between engines. With "one engine at a time" on, llama.cpp and Ollama never both hold
-a model, so two big models can't push a 32 GB Mac into swap."""
+a model, so two big models can't push a 32 GB machine into swap."""
 from . import llama, ollama
 from .util import http_json
 
@@ -33,7 +33,7 @@ def make_room_for_ollama(log, s):
 def conflict(loaded, ll, total_mb):
     if ll.get("running") and loaded:
         return ("llama.cpp (%s) and Ollama (%s) both hold a model in memory. On %d GB that can push the "
-                "Mac into swap; stop one of them." % (
+                "machine into swap; stop one of them." % (
                     ll.get("alias") or ll.get("preset") or "llama-server",
                     ", ".join(m["name"] for m in loaded), total_mb // 1024))
     return None

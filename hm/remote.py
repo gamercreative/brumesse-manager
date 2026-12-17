@@ -1,11 +1,16 @@
-"""Linking Macs: a runner (the Pro) and configurators (the Air).
+"""Linking machines: runners (the Pro, a Linux box) and configurators (the Air).
 
-Standalone is the default: nothing listens on the network. Turn on "Let other Macs control this
-one" and the runner answers on runner_port (default 8766), but only to requests signed with its
+Standalone is the default: nothing listens on the network. Turn the runner on (the Devices page,
+or `manager.py runner on`) and it answers on runner_bind:runner_port, but only to requests signed with its
 pairing key (HMAC-SHA256; the key itself never travels over the network), and only for engine
 actions (start/stop/restart llama.cpp and Ollama, presets, loading and pulling models,
 benchmarks). System actions (passwords, the GPU limit, stay awake, Hermes config, deleting
-models, killing processes, login items) only work on the Mac itself.
+models, killing processes, login items) only work on the machine itself.
+
+runner_bind is an address, or "tailscale" for this machine's Tailscale address. Empty means the
+platform's default: 0.0.0.0 on a Mac (as before 2.4), tailscale on Linux, where the runner should
+never answer the LAN unless asked to. If Tailscale isn't up yet the runner stays off and the
+server retries; it never falls back to 0.0.0.0.
 
 A configurator stores the runner's address and key, and its window talks to the runner through
 its own manager (/api/link/<id>/...), so the key never reaches the web page.
@@ -21,6 +26,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 from . import paths
+from .platform import P
 from .util import http_error_text, read_json, slug, write_json
 
 
@@ -112,7 +118,7 @@ def verify(key, method, path, body, headers):
 
 # ---------------------------------------------------------------- the runner's listener
 
-_RUNNER = {"server": None, "port": None, "error": None, "clients": {}}
+_RUNNER = {"server": None, "bind": None, "host": None, "port": None, "error": None, "clients": {}}
 _CLIENTS_LOCK = threading.Lock()  # guards _RUNNER["clients"], written by request handler threads
 
 
@@ -121,24 +127,49 @@ def note_client(name, addr):
         _RUNNER["clients"][name or addr] = {"addr": addr, "seen": time.time()}
 
 
+def runner_bind(s):
+    return (s.get("runner_bind") or "").strip() or P.default_runner_bind()
+
+
+def bind_host(s):
+    """(address to listen on, None) or (None, why not)."""
+    bind = runner_bind(s)
+    if bind == "tailscale":
+        ip = P.tailscale_ip()
+        return (ip, None) if ip else (None, "waiting for Tailscale (no address from `tailscale ip -4`)")
+    return bind, None
+
+
 def runner_state():
     with _CLIENTS_LOCK:
         clients = dict(_RUNNER["clients"])
-    return {"listening": bool(_RUNNER["server"]), "port": _RUNNER["port"], "error": _RUNNER["error"],
+    return {"listening": bool(_RUNNER["server"]), "host": _RUNNER["host"], "port": _RUNNER["port"],
+            "error": _RUNNER["error"],
             "clients": [{"name": k, "addr": v["addr"], "seen_ago": int(time.time() - v["seen"])}
                         for k, v in sorted(clients.items(), key=lambda kv: -kv[1]["seen"])][:8]}
 
 
-def start_runner(handler_cls, port):
+def _say(msg):
+    """Runner changes go to the manager's log (stderr: Brumesse.log, or the journal on Linux)."""
+    import sys
+    sys.stderr.write("Brumesse: %s\n" % msg)
+    sys.stderr.flush()
+
+
+def start_runner(handler_cls, host, port, bind=None):
     stop_runner()
     try:
-        srv = ThreadingHTTPServer(("0.0.0.0", int(port)), handler_cls)
+        srv = ThreadingHTTPServer((host, int(port)), handler_cls)
     except OSError as e:
-        _RUNNER.update(server=None, port=None, error="can't listen on port %s: %s" % (port, e))
+        error = "can't listen on %s:%s: %s" % (host, port, e)
+        if error != _RUNNER["error"]:
+            _say("runner " + error)
+        _RUNNER.update(server=None, host=None, port=None, error=error)
         return False
     runner_key()
-    _RUNNER.update(server=srv, port=int(port), error=None)
+    _RUNNER.update(server=srv, bind=bind or host, host=host, port=int(port), error=None)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    _say("runner listening on %s:%d for linked machines" % (host, int(port)))
     return True
 
 
@@ -147,17 +178,38 @@ def stop_runner():
     if srv:
         srv.shutdown()
         srv.server_close()
-    _RUNNER.update(server=None, port=None)
+        _say("runner stopped")
+    _RUNNER.update(server=None, bind=None, host=None, port=None)
+
+
+_SYNC_LOCK = threading.Lock()
 
 
 def sync_runner(handler_cls, s):
-    """Make the listener match the settings (called at startup and after saving settings)."""
-    want = bool(s.get("runner_enabled"))
-    port = int(s.get("runner_port") or 8766)
-    if want and (not _RUNNER["server"] or _RUNNER["port"] != port):
-        start_runner(handler_cls, port)
-    elif not want and _RUNNER["server"]:
-        stop_runner()
+    """Make the listener match the settings. Called at startup, after saving settings, and every
+    few seconds by the server: that picks up `manager.py runner on|off` from another process and
+    retries while Tailscale is down."""
+    with _SYNC_LOCK:
+        if not s.get("runner_enabled"):
+            if _RUNNER["server"]:
+                stop_runner()
+            _RUNNER["error"] = None
+            return
+        port, bind = int(s.get("runner_port") or 8766), runner_bind(s)
+        host, why = bind_host(s)
+        if host is None:
+            # Tailscale went away after we bound to its address: keep that socket (Tailscale keeps
+            # the address). Any other listener (say 0.0.0.0 before the setting changed) closes.
+            if _RUNNER["server"] and (_RUNNER["bind"], _RUNNER["port"]) == (bind, port):
+                return
+            if _RUNNER["server"]:
+                stop_runner()
+            if why != _RUNNER["error"]:
+                _say("runner not started: %s; retrying" % why)
+            _RUNNER["error"] = why
+            return
+        if not _RUNNER["server"] or (_RUNNER["host"], _RUNNER["port"]) != (host, port):
+            start_runner(handler_cls, host, port, bind)
 
 
 # ---------------------------------------------------------------- the configurator's links
@@ -176,7 +228,7 @@ def get_link(link_id):
 def normalize_url(url, port=8766):
     url = (url or "").strip().rstrip("/")
     if not url:
-        raise RuntimeError("Enter the other Mac's address.")
+        raise RuntimeError("Enter the other machine's address.")
     if "://" not in url:
         url = "http://" + url
     p = urllib.parse.urlparse(url)
@@ -202,10 +254,10 @@ def hello(url, key, timeout=4):
             except ValueError:
                 info = {}
             if info.get("auth") == "hmac-v1":
-                raise RuntimeError("The other Mac rejected the pairing key.")
-            raise RuntimeError("The other Mac must be updated to the same Brumesse version.")
+                raise RuntimeError("The other machine rejected the pairing key.")
+            raise RuntimeError("The other machine must be updated to the same Brumesse version.")
         if e.code == 403:
-            raise RuntimeError("The other Mac rejected the pairing key.")
+            raise RuntimeError("The other machine rejected the pairing key.")
         raise RuntimeError(http_error_text(e))
     except Exception as e:
         raise RuntimeError("Can't reach %s: %s" % (url, http_error_text(e)))
@@ -238,7 +290,7 @@ def proxy(link_id, method, path, body=None, timeout=20):
     """Forward a window request to a linked runner. Returns (status code, bytes, content type)."""
     l = get_link(link_id)
     if not l:
-        return 404, b'{"error": "no linked Mac with that id"}', "application/json"
+        return 404, b'{"error": "no linked machine with that id"}', "application/json"
     headers = {"Content-Type": "application/json", "X-HM-Client": _client_name()}
     headers.update(sign(l["key"], method, path, body))
     req = urllib.request.Request(l["url"] + path, data=body if method == "POST" else None, method=method,

@@ -5,7 +5,7 @@ from . import jobs, llama, processes, registry, server  # noqa: F401  (server re
 from .config import settings
 from .status import status
 
-USAGE = """Brumesse: run and watch the local model stack on this Mac.
+USAGE = """Brumesse: run and watch the local model stack on this machine.
 
   manager.py status                    what is running, memory, settings drift
   manager.py up | down                 start / stop everything in start_all
@@ -13,16 +13,18 @@ USAGE = """Brumesse: run and watch the local model stack on this Mac.
   manager.py bench llama               time the running llama.cpp server
   manager.py llama-cmd [PRESET]        print the llama-server command a preset runs
   manager.py use PRESET                start llama.cpp with a preset (and make it the default)
-  manager.py awake on|off              keep the Mac running with the lid closed (asks for password)
-  manager.py fans                      fan speeds and temperatures
-  manager.py fans auto|PERCENT         fans back to macOS, or a fixed share of their range (asks for password)
+  manager.py awake on|off              Mac: keep it running with the lid closed (asks for password)
+  manager.py fans                      Mac: fan speeds and temperatures
+  manager.py fans auto|PERCENT         Mac: fans back to macOS, or a fixed share of their range (asks for password)
   manager.py bench MODEL... [--full]   benchmark llama.cpp presets and Ollama models (see the Benchmark page)
-  manager.py login on|off              open the manager (menu bar only) when you log in
+  manager.py login on|off              start Brumesse when you log in (Mac) or at boot (Linux, with linger)
+  manager.py runner [on|off]           let linked machines control this one (shows where it listens)
+  manager.py pair [--new]              what to enter on the Mac that controls this one (--new: new key)
   manager.py ps                        related processes
   manager.py kill PID [--force]        stop one of them (PID from `ps`)
   manager.py apply                     push settings to Hermes config + Ollama
   manager.py actions                   list every action and who may run it
-  manager.py serve [--port N] [--open] web UI (used by Brumesse.app)
+  manager.py serve [--port N] [--open] web UI and runner (used by Brumesse.app and brumesse.service)
 """
 
 
@@ -65,6 +67,69 @@ def _run(key, arg=None):
     return 0 if ok else 1
 
 
+def _listening(host, port):
+    """Is something answering on host:port? (The runner lives in the server process, not here.)"""
+    import socket
+    try:
+        socket.create_connection(("127.0.0.1" if host in ("0.0.0.0", "::") else host, port), timeout=1).close()
+        return True
+    except OSError:
+        return False
+
+
+def runner_cmd(argv):
+    from . import remote
+    from .config import save_settings
+    s = settings()
+    if len(argv) == 2 and argv[1] in ("on", "off"):
+        s = save_settings(dict(s, runner_enabled=argv[1] == "on"))
+        if s["runner_enabled"]:
+            remote.runner_key()  # make one now, so `pair` can show it
+        print("Runner %s. A running Brumesse follows within %d seconds." % (argv[1], server.RUNNER_SYNC_EVERY))
+    elif len(argv) != 1:
+        print("Usage: manager.py runner [on|off]", file=sys.stderr)
+        return 2
+    port, bind = int(s.get("runner_port") or 8766), remote.runner_bind(s)
+    host, why = remote.bind_host(s)
+    if not s.get("runner_enabled"):
+        print("Runner: off (turn on with: manager.py runner on). Would listen on %s:%d." % (bind, port))
+    elif host is None:
+        print("Runner: on, but not listening: %s. Brumesse keeps retrying." % why)
+    else:
+        print("Runner: on, %s on %s:%d%s." % ("listening" if _listening(host, port) else "not answering yet", host, port,
+                                            " (runner_bind %s)" % bind if bind != host else ""))
+    return 0
+
+
+def pair_cmd(argv):
+    from . import remote, system
+    from .config import machine_name
+    s = settings()
+    if "--new" in argv:
+        key = remote.new_runner_key()
+        print("New pairing key made. Machines linked with the old key can't control this one until they")
+        print("are linked again with the new key (Devices page: remove the link, then add it again).\n")
+    else:
+        key = remote.runner_key()
+    port, bind = int(s.get("runner_port") or 8766), remote.runner_bind(s)
+    host, why = remote.bind_host(s)
+    if bind in ("0.0.0.0", "::"):
+        hosts = [(a["host"], a["kind"]) for a in system.addresses()]
+    elif host:
+        hosts = [(host, "Tailscale" if bind == "tailscale" else "runner_bind")]
+    else:
+        hosts = []
+    print("To control %s from a Mac: open Brumesse there, Devices, Control another machine, and enter" % machine_name())
+    for h, kind in hosts:
+        print("  Address      http://%s:%d   (%s)" % (h, port, kind))
+    if not hosts:
+        print("  Address      none yet: %s" % (why or "no network address found"))
+    print("  Pairing key  %s" % key)
+    if not s.get("runner_enabled"):
+        print("\nThe runner is off. Turn it on first: manager.py runner on")
+    return 0
+
+
 def main(argv):
     if argv and argv[0] == "fan-set":  # runs as root from the password prompt: touch nothing else
         from . import fans
@@ -81,6 +146,10 @@ def main(argv):
     if cmd == "status":
         print_status()
         return 0
+    if cmd == "runner":
+        return runner_cmd(argv)
+    if cmd == "pair":
+        return pair_cmd(argv)
     if cmd == "serve":
         port = int(argv[argv.index("--port") + 1]) if "--port" in argv else 8765
         server.serve(port, "--open" in argv)

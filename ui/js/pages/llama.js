@@ -17,7 +17,7 @@ const FIELDS_HTML = `
   </label>
   <label class="field">Who can connect
     <select name="host">
-      <option value="127.0.0.1">Only the Mac it runs on</option>
+      <option value="127.0.0.1">Only the machine it runs on</option>
       <option value="0.0.0.0">Every device on the network</option>
     </select>
   </label>
@@ -108,9 +108,9 @@ function serverPanel() {
         <dt>Last request</dt><dd>${speed || `<span class="faint">no requests yet${s.running_preset ? "" : " (speeds come from the manager's log)"}</span>`}</dd>
       </dl>
       <dl class="kv">
-        ${url(isRemote() ? "On " + targetName() + " itself" : "This Mac", s.local_url)}
+        ${url(isRemote() ? "On " + targetName() + " itself" : "This machine", s.local_url)}
         ${url("Tailscale", s.tailscale_url)}${url("Wi-Fi / LAN", s.lan_url)}${url("Bonjour", s.bonjour_url)}
-        ${s.host === "0.0.0.0" ? "" : `<dt>Other devices</dt><dd class="faint">not reachable: “Who can connect” is the Mac it runs on</dd>`}
+        ${s.host === "0.0.0.0" ? "" : `<dt>Other devices</dt><dd class="faint">not reachable: “Who can connect” is the machine it runs on</dd>`}
         <dt>Access</dt><dd>${s.auth ? '<span class="pill ok">API key required</span>' : '<span class="faint">no API key</span>'}</dd>
       </dl>
     </div>
@@ -166,7 +166,7 @@ function fillPreset(name, p) {
 
 function renderNotes() {
   const n = edit.notes || [];
-  setHTML($("#presetNotes", root), n.length ? `<div class="notice">${icon("bolt")}<div><b>Tuned for this Mac:</b> ${n.map(esc).join(" · ")}.
+  setHTML($("#presetNotes", root), n.length ? `<div class="notice">${icon("bolt")}<div><b>Tuned for this machine:</b> ${n.map(esc).join(" · ")}.
     Review it, then Save.</div></div>` : "");
 }
 
@@ -304,8 +304,8 @@ export default {
     if (isRemote()) {
       const x = f.elements.extra_args;
       x.readOnly = true;
-      x.title = "Extra arguments can name any file or folder, so they can only be changed on that Mac itself.";
-      x.closest("label").insertAdjacentHTML("beforeend", '<small class="faint">only editable on that Mac itself</small>');
+      x.title = "Extra arguments can name any file or folder, so they can only be changed on that machine itself.";
+      x.closest("label").insertAdjacentHTML("beforeend", '<small class="faint">only editable on that machine itself</small>');
     }
     f.addEventListener("input", markDirty);
     f.addEventListener("change", markDirty);

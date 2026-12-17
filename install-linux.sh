@@ -85,4 +85,6 @@ if ! id -nG | tr ' ' '\n' | grep -qx -e systemd-journal -e adm; then
   say "  sudo usermod -aG systemd-journal $USER    (then log in again)"
 fi
 say ""
-say "Next: let the Mac control this machine. See README, 'Linux machines'."
+say "Next, to control this machine from your Mac (over Tailscale):"
+say "  $REPO/manager.py runner on"
+say "  $REPO/manager.py pair      # prints the address and pairing key to enter on the Mac"

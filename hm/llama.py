@@ -218,14 +218,14 @@ def _inside(path, roots):
 
 
 def check_remote_preset(s, p, old):
-    """A linked Mac may tune presets but not reach outside the model folders: model and projector
+    """A linked machine may tune presets but not reach outside the model folders: model and projector
     files must be in models_dir or Ollama's storage, and extra arguments (which can name any file
-    or folder) can only be changed on this Mac."""
+    or folder) can only be changed on this machine."""
     roots = [os.path.realpath(os.path.expanduser(s.get("models_dir") or "~/models")),
              os.path.realpath(paths.OLLAMA_MODELS)]
     for k in ("model", "mmproj"):
         if p[k] and p[k] != (old or {}).get(k, "") and not _inside(p[k], roots):
-            raise RuntimeError("From another Mac, %s files must be in %s or Ollama's models." %
+            raise RuntimeError("From another machine, %s files must be in %s or Ollama's models." %
                                ("model" if k == "model" else "projector", s.get("models_dir") or "~/models"))
     if p["extra_args"] != ((old or {}).get("extra_args") or ""):
         raise RuntimeError("Extra arguments can only be changed on %s itself." % machine_name())
@@ -384,7 +384,7 @@ def status(s=None):
 
 
 def server_key():
-    """The API key of the running server (for clients on this Mac or a linked one)."""
+    """The API key of the running server (for clients on this machine or a linked one)."""
     rows = procs()
     return arg_value(rows[0]["cmd"], "--api-key") if rows else None
 

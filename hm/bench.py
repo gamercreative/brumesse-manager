@@ -32,7 +32,7 @@ SUITES = {
     "quick": {"sizes": [512], "gen": 256, "agent": False},
     "full": {"sizes": [512, 4096, 16384], "gen": 512, "agent": True},
 }
-KEEP = 300                      # results kept per Mac
+KEEP = 300                      # results kept per machine
 REQUEST_TIMEOUT = 900           # a 16k prompt on a big model can take minutes
 CHARS_PER_TOKEN = 3.4           # Python source, roughly; the real count comes back from the server
 

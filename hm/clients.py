@@ -2,7 +2,7 @@
 
 Every engine speaks the OpenAI API at <base URL>/v1, so any client needs three things: the base
 URL, the model name and (if the server has one) the API key. This module lists those for this
-Mac's engines and for linked Macs, tests them from this Mac, writes Qwen Code's settings file,
+machine's engines and for linked machines, tests them from this machine, writes Qwen Code's settings file,
 and points Hermes at an endpoint. Continue and other apps get ready-to-paste snippets in the window.
 """
 import glob
@@ -18,7 +18,7 @@ from .util import get_json, http_error_text, write_json
 
 
 def local_endpoints(s=None):
-    """This Mac's running engines, as another Mac would need them."""
+    """This machine's running engines, as another machine would need them."""
     s = s or settings()
     out = []
     ll = llama.status(s)
@@ -38,11 +38,11 @@ def local_endpoints(s=None):
 
 
 def endpoints():
-    """Endpoints this Mac's apps can use: its own (via 127.0.0.1) and each linked Mac's."""
+    """Endpoints this machine's apps can use: its own (via 127.0.0.1) and each linked machine's."""
     me = machine_name()
     out = []
     for e in local_endpoints():
-        out.append(dict(e, id="local-%s" % e["engine"].lower().replace(".", ""), machine=me, where="This Mac",
+        out.append(dict(e, id="local-%s" % e["engine"].lower().replace(".", ""), machine=me, where="This machine",
                         url="http://127.0.0.1:%d/v1" % e["port"], reachable=True))
     for l in remote.links():
         code, body, _ = remote.proxy(l["id"], "GET", "/api/endpoints", timeout=8)
@@ -59,7 +59,7 @@ def endpoints():
 
 
 def test(url, key=""):
-    """Can this Mac reach `url`, and which models does it offer?"""
+    """Can this machine reach `url`, and which models does it offer?"""
     t0 = time.time()
     try:
         data = get_json(url.rstrip("/") + "/models", key or None, timeout=6) or {}
@@ -150,7 +150,7 @@ def qwen_remove(url, model):
     return qwen_read()
 
 
-# ---------------------------------------------------------------- Hermes on this Mac
+# ---------------------------------------------------------------- Hermes on this machine
 
 def hermes_use_endpoint(url, model, ctx):
     update_settings(hermes_backend="endpoint", hermes_endpoint=url.rstrip("/"), hermes_endpoint_model=model,

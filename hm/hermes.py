@@ -99,7 +99,7 @@ def drift(s):
 
 def apply_config(log):
     if not installed():
-        log("Hermes is not installed on this Mac; skipping its config.")
+        log("Hermes is not installed on this machine; skipping its config.")
         return False
     s = settings()
     have = read_config()
