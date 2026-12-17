@@ -17,15 +17,18 @@ import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-# Importing the engines registers their cards and actions.
-from . import bench, clients, fans, hermes, lifecycle, library, llama, modules, ollama, paths, processes, registry, remote, system
+# Importing these registers their cards, actions, pages and panels.
+from . import (bench, clients, fans, hermes, lifecycle, library, llama, modules, ollama, overview, paths,  # noqa: F401
+               registry, remote, settings_form, system)
 from . import VERSION
 from .config import machine_name, save_settings, settings
 from .jobs import JOB
 from .platform import P
 from .status import status
 
-modules.load_all()  # drop-in modules/ packages register their cards and actions too
+modules.load_all()  # drop-in modules/ packages register their cards, actions and panels too
+
+registry.page("logs", "Logs", "logs", 90, custom=True)
 
 TOKEN = secrets.token_urlsafe(24)
 ALLOWED_HOSTS = set()
@@ -72,11 +75,6 @@ def r_job(req):
     return JOB.snapshot()
 
 
-@route("GET", "/api/processes")
-def r_processes(req):
-    return {"units": processes.list_units()}
-
-
 @route("GET", "/api/models")
 def r_models(req):
     s = settings()
@@ -116,6 +114,36 @@ def r_logs(req):
     if req.remote and name not in paths.REMOTE_LOGS:
         return 403, {"error": "That log can only be read on the machine itself."}
     return {"name": name, "path": paths.LOGS[name], "text": P.read_log(paths.LOGS[name], lines)}
+
+
+@route("GET", "/api/manifest", remote_ok=True)
+def r_manifest(req):
+    return registry.manifest(req.remote, machine_name(), VERSION)
+
+
+@route("GET", "/api/panel", remote_ok=True)
+def r_panel(req):
+    pid = req.q("id", "")
+    try:
+        found, data = registry.panel_data(pid, settings(), req.remote)
+    except Exception as e:  # one broken panel must not break the page: say which and why
+        return 500, {"error": "Panel %s failed: %s" % (pid, e)}
+    if not found:
+        return 404, {"error": "no panel %s here" % pid}
+    return {"id": pid, "data": data}
+
+
+@route("POST", "/api/form")
+def r_form(req):
+    values = req.body.get("values")
+    if not isinstance(values, dict):
+        return 400, {"error": "values must be an object"}
+    try:
+        return {"message": registry.save_form(str(req.body.get("panel", "")), values)}
+    except LookupError as e:
+        return 404, {"error": str(e)}
+    except (TypeError, ValueError) as e:
+        return 400, {"error": "Not saved: %s" % e}
 
 
 @route("GET", "/api/endpoints", remote_ok=True)
@@ -173,23 +201,11 @@ def r_do(req):
     if not registry.allowed(name, req.remote):
         return 403, {"error": "%s can only be done on that machine itself." % a.label}
     if not a.check_arg(arg):
-        return 400, {"error": "That doesn't look like a valid %s name." % a.arg}
+        return 400, {"error": "That doesn't look like a valid %s." % registry.ARG_NAMES.get(a.arg, a.arg)}
     if a.arg == "preset" and arg not in (settings().get("llama_presets") or {}):
         return 400, {"error": "No preset called %s" % arg}
     label = "%s %s%s" % (a.label, arg, " (from %s)" % req.client if req.remote else "")
     return _start_job(name, lambda log: a.fn(log, arg), label)
-
-
-@route("POST", "/api/kill")
-def r_kill(req):
-    try:
-        uid, force = int(req.body.get("id")), bool(req.body.get("force"))
-    except (TypeError, ValueError):
-        return 400, {"error": "bad id"}
-    if uid not in {u["id"] for u in processes.list_units()}:
-        return 404, {"error": "not a related process (it may have exited)"}
-    return _start_job("kill", lambda log: processes.stop_unit(log, uid, force),
-                      "%s %d" % ("Force kill" if force else "Stop", uid))
 
 
 @route("POST", "/api/settings")

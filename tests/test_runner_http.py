@@ -82,6 +82,34 @@ class RunnerHTTPTest(unittest.TestCase):
             self.assertEqual(code, 403)
             start.assert_not_called()
 
+    def test_manifest_through_a_link_has_no_local_pages(self):
+        with mock.patch("hm.status.recent", return_value={"cards": []}):
+            code, m = self.via_link("GET", "/api/manifest")
+        self.assertEqual((code, m["api"]), (200, 1))
+        ids = [p["id"] for p in m["pages"]]
+        self.assertIn("overview", ids)
+        self.assertNotIn("devices", ids)  # pairing keys stay on the machine itself
+        self.assertNotIn("clients", ids)
+        panels = {q["id"] for p in m["pages"] for q in p["panels"]}
+        self.assertNotIn("processes", panels)
+        for p in m["pages"]:
+            for q in p["panels"]:
+                for a in q["actions"]:
+                    self.assertTrue(server.registry.allowed(a, remote=True), a)
+
+    def test_panel_query_is_signed_and_local_panels_are_404(self):
+        with mock.patch("hm.status.recent", return_value={"cards": []}):
+            code, data = self.via_link("GET", "/api/panel?id=engines")
+        self.assertEqual((code, data["data"]), (200, {"items": []}))
+        code, _ = self.via_link("GET", "/api/panel?id=processes")
+        self.assertEqual(code, 404)
+
+    def test_forms_cannot_be_saved_remotely(self):
+        with mock.patch.object(server.registry, "save_form") as save:
+            code, _ = self.via_link("POST", "/api/form", {"panel": "settings", "values": {"watchdog": False}})
+        self.assertEqual(code, 403)
+        save.assert_not_called()
+
     def test_signed_body_cannot_be_swapped(self):
         body = json.dumps({"name": "start:llama"}).encode()
         h = remote.sign(KEY, "POST", "/api/action", body)

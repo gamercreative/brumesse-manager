@@ -250,7 +250,7 @@ async function refresh() {
   if (!root) return;
   try {
     [data, library] = await Promise.all([api("/api/llama"), api("/api/library").catch(() => library)]);
-  } catch (e) { setHTML($("#serverPanel", root), `<div class="empty">${esc(e.message)}</div>`); return; }
+  } catch (e) { if (root) setHTML($("#serverPanel", root), `<div class="empty">${esc(e.message)}</div>`); return; }
   if (!root) return;
   $$(".cacheSel", root).forEach((s) => { if (!s.options.length) s.innerHTML = data.cache_types.map((c) => `<option>${c}</option>`).join(""); });
   setHTML($("#serverPanel", root), serverPanel());

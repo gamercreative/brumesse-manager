@@ -15,6 +15,9 @@ import urllib.parse
 from . import llama, ollama, paths, remote
 from .config import machine_name, settings, update_settings
 from .util import get_json, http_error_text, write_json
+from .registry import page
+
+page("clients", "Clients", "plug", 60, scope="local", custom=True)
 
 
 def local_endpoints(s=None):

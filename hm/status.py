@@ -1,4 +1,7 @@
 """Everything the window shows on every refresh, in one payload."""
+import threading
+import time
+
 from . import VERSION, engines, hermes, lifecycle, llama, ollama, registry, remote, system
 from .config import machine_name, settings
 from .jobs import JOB
@@ -26,7 +29,28 @@ def drift(s, version, model_loaded):
     return out
 
 
+_RECENT = {}  # remote_view -> (when, payload)
+_RECENT_LOCK = threading.Lock()
+
+
+def recent(remote_view=False, max_age=3):
+    """The last payload if it is fresh enough, else a new one. The window polls status every 2 s,
+    so panels built from it (Overview) cost nothing extra."""
+    with _RECENT_LOCK:
+        when, payload = _RECENT.get(remote_view, (0, None))
+    if payload is not None and time.time() - when <= max_age:
+        return payload
+    return status(remote_view)
+
+
 def status(remote_view=False):
+    out = _status(remote_view)
+    with _RECENT_LOCK:
+        _RECENT[remote_view] = (time.time(), out)
+    return out
+
+
+def _status(remote_view=False):
     s = settings()
     version = ollama.version(s)
     loaded = ollama.loaded(s) if version else []

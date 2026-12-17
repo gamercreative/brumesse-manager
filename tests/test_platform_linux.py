@@ -152,11 +152,13 @@ class LinuxTest(unittest.TestCase):
 
     def test_autostart(self):
         with self.fake({("systemctl", "--user", "enable"): (0, "")}) as fake:
-            self.assertEqual(self.p.autostart_state(), {"enabled": True, "supported": True, "linger": False})
+            st = self.p.autostart_state()
             said = []
             self.p.autostart(True, said.append)
         self.assertIn(["systemctl", "--user", "enable", "brumesse.service"], fake.calls)
         self.assertIn("enable-linger", said[-1])
+        self.assertEqual((st["enabled"], st["supported"], st["linger"]), (True, True, False))
+        self.assertIn("enable-linger", st["hint"])  # without linger it stops at logout: say how to fix
 
 
 class LinuxProcessesTest(unittest.TestCase):

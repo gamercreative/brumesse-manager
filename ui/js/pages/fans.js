@@ -94,7 +94,8 @@ function render() {
 async function refresh() {
   if (!root) return;
   try { data = await api("/api/fans"); }
-  catch (e) { setHTML($("#fanMain", root), `<div class="empty">${esc(e.message)}</div>`); return; }
+  catch (e) { if (root) setHTML($("#fanMain", root), `<div class="empty">${esc(e.message)}</div>`); return; }
+  if (!root) return;  // the page was left while this loaded
   if (data.available) {
     const cpu = (data.groups.find((g) => g.name === "CPU") || {}).max;
     const rpms = data.fans.map((f) => f.rpm).filter((v) => v != null);

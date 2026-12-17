@@ -12,7 +12,12 @@ export const state = {
 
 export const bus = new EventTarget();
 export const emit = (name, detail) => bus.dispatchEvent(new CustomEvent(name, { detail }));
-export const on = (name, fn) => bus.addEventListener(name, (e) => fn(e.detail));
+// on(name, fn) returns a function that removes the listener again.
+export const on = (name, fn) => {
+  const h = (e) => fn(e.detail);
+  bus.addEventListener(name, h);
+  return () => bus.removeEventListener(name, h);
+};
 
 export const isRemote = () => state.target !== "local";
 export const targetName = () => isRemote() ? (state.links.find((l) => l.id === state.target) || {}).name || "linked machine" : "this machine";
@@ -75,7 +80,9 @@ export const ICONS = {
   gauge: P('<path d="M4.5 17a8.5 8.5 0 1 1 15 0"/><path d="M12 13l4-4.5"/>'),
   download: P('<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/>'),
   key: P('<circle cx="8" cy="14" r="4"/><path d="M11 11l8.5-8.5M16 6l3 3M14 8l2 2"/>'),
+  disk: P('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 13h17"/><circle cx="16.5" cy="16" r=".8"/>'),
 };
+// Pages and panels from a linked machine may only name icons in this list (icon() falls back to cube).
 export const icon = (name) => ICONS[name] || ICONS.cube;
 
 export function toast(msg, kind = "bad") {

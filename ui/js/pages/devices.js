@@ -63,7 +63,8 @@ function linksPanel() {
 async function refresh() {
   if (!root) return;
   try { data = await api("/api/devices", undefined, { local: true }); }
-  catch (e) { setHTML($("#macPanel", root), `<div class="empty">${esc(e.message)}</div>`); return; }
+  catch (e) { if (root) setHTML($("#macPanel", root), `<div class="empty">${esc(e.message)}</div>`); return; }
+  if (!root) return;  // the page was left while this loaded
   setHTML($("#macPanel", root), thisMac());
   setHTML($("#runnerPanel", root), runnerPanel());
   setHTML($("#permPanel", root), permissions());

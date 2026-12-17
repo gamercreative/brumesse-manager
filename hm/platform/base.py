@@ -176,7 +176,8 @@ class Platform(object):
     # ------------------------------------------------------------ desktop integration
 
     def autostart_state(self):
-        return {"enabled": False, "supported": False}
+        """{enabled, supported, hint}: hint is one plain sentence for the Settings page."""
+        return {"enabled": False, "supported": False, "hint": "Starting Brumesse at login isn't set up on this machine."}
 
     def autostart(self, on, log=print):
         raise NotSupported("Starting Brumesse at login isn't set up on this machine.")

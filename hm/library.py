@@ -13,6 +13,9 @@ from . import gguf, llama
 from . import ollama as ollama_mod
 from .config import settings
 from .platform import P
+from .registry import page
+
+page("models", "Models", "cube", 30, custom=True)
 
 RE_SHARD = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.gguf$")
 RE_QUANT = re.compile(r"(UD-)?(IQ\d_[A-Z0-9_]+|Q\d_[A-Z0-9_]+|Q\d_\d|MXFP4|NVFP4|BF16|F16|F32)", re.I)
