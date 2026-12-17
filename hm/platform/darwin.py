@@ -256,8 +256,10 @@ class Darwin(Platform):
     # ------------------------------------------------------------ desktop integration
 
     def autostart_state(self):
+        found = os.path.isdir(self.paths["app"])
         return {"enabled": os.path.exists(self.paths["login_plist"]), "supported": True,
-                "app": self.paths["app"], "app_found": os.path.isdir(self.paths["app"])}
+                "app": self.paths["app"], "app_found": found,
+                "hint": "Brumesse opens in the menu bar, no window." if found else "Build the app first (./build-app.sh)."}
 
     def autostart(self, on, log=print):
         plist = self.paths["login_plist"]

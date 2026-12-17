@@ -28,6 +28,9 @@ from http.server import ThreadingHTTPServer
 from . import paths
 from .platform import P
 from .util import http_error_text, read_json, slug, write_json
+from .registry import page
+
+page("devices", "Devices", "devices", 70, scope="local", custom=True)
 
 
 _REMOTE_LOCK = threading.Lock()  # serializes read-modify-write of remote.json across server threads

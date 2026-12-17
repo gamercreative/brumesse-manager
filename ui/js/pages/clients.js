@@ -117,7 +117,8 @@ function render() {
 async function refresh() {
   if (!root) return;
   try { data = await api("/api/clients", undefined, { local: true }); }
-  catch (e) { setHTML($("#endpoints", root), `<div class="empty">${esc(e.message)}</div>`); return; }
+  catch (e) { if (root) setHTML($("#endpoints", root), `<div class="empty">${esc(e.message)}</div>`); return; }
+  if (!root) return;  // the page was left while this loaded
   render();
 }
 

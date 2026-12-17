@@ -25,8 +25,10 @@ import uuid
 
 from . import engines, llama, ollama, paths, system
 from .config import machine_name, settings
-from .registry import action
+from .registry import action, page
 from .util import http_json, read_json, write_json
+
+page("bench", "Benchmark", "gauge", 40, custom=True)
 
 SUITES = {
     "quick": {"sizes": [512], "gen": 256, "agent": False},

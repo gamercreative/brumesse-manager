@@ -15,8 +15,10 @@ import urllib.error
 from . import paths
 from .config import machine_name, save_settings, settings
 from .platform import P
-from .registry import ARG_RULES, action, component
+from .registry import ARG_RULES, action, component, page
 from .util import get_json, read_json, tail, write_json
+
+page("llama", "llama.cpp", "chip", 20, custom=True)
 
 # One preset = one llama-server command. Empty values mean "leave the flag out" (server default).
 PRESET_DEFAULTS = {

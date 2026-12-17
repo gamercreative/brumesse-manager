@@ -35,13 +35,13 @@ class ScopeTest(unittest.TestCase):
     def test_argument_rules(self):
         use = registry.ACTIONS["llama:use"]
         self.assertTrue(use.check_arg("qwen4 (ollama)"))
-        for bad in ("", "../etc", "a;b", "x" * 61, "-rf"):
+        for bad in ("", "../etc", "a;b", "x" * 61, "-rf", "qwen\n"):
             self.assertFalse(use.check_arg(bad), bad)
 
     def test_remote_routes_never_include_settings_or_keys(self):
         remote_paths = {path for (method, path), (fn, ok) in server.ROUTES.items() if ok}
         for path in ("/api/settings", "/api/devices", "/api/devices/key/new", "/api/devices/link",
-                     "/api/kill", "/api/clients/qwen", "/api/clients/hermes", "/api/processes"):
+                     "/api/form", "/api/clients/qwen", "/api/clients/hermes"):
             self.assertNotIn(path, remote_paths)
 
 

@@ -16,9 +16,11 @@ import sys
 import time
 
 from . import paths
-from .registry import ARG_RULES, action
+from .registry import ARG_RULES, action, page
 from .smc import SMC, SMCError
 from .util import read_json, run, write_json
+
+page("fans", "Fans", "fan", 50, custom=True, needs="fans")
 
 ARG_RULES["percent"] = re.compile(r"^(100|[1-9]?[0-9])$")
 MIN_PERCENT = 30            # manual speeds below this help nobody and only add heat

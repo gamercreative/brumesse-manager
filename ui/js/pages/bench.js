@@ -251,7 +251,8 @@ function render() {
 async function refresh() {
   if (!root) return;
   try { data = await api("/api/bench"); }
-  catch (e) { setHTML($("#runPanel", root), `<div class="empty">${esc(e.message)}</div>`); return; }
+  catch (e) { if (root) setHTML($("#runPanel", root), `<div class="empty">${esc(e.message)}</div>`); return; }
+  if (!root) return;  // the page was left while this loaded
   // drop picks that no longer exist
   plan.presets = plan.presets.filter((n) => data.presets.some((p) => p.name === n));
   plan.ollama = plan.ollama.filter((n) => data.ollama.some((m) => m.name === n));

@@ -16,6 +16,7 @@ The window is a translucent macOS window with a sidebar:
 | Models | GGUF files with what the file contains (context, MoE, engram, MTP, vision); Ollama models with Load, Use for Hermes, Run in llama.cpp, Pull, Delete |
 | Clients | every endpoint on this machine and linked machines, a reachability test, and setup for Qwen Code, Hermes, Continue and any app |
 | Devices | this machine's addresses, “let other machines control this one”, linked machines, and what a linked machine may do |
+| Storage | free space where the models are kept (an example of a page added by a module) |
 | Settings | Ollama and Hermes, engines, startup (per machine, stored in `config.json`, see below) |
 | Logs | llama.cpp, Ollama, gateway, Hermes and manager logs |
 
@@ -88,7 +89,10 @@ requests (the Pro, a Linux box); a *configurator* controls it (the Air, the one 
 Then on the Air: **Devices → Control another machine**, with that address and key.
 
 The sidebar then has a switch: **This machine | Pro | lab-main**. With a linked machine selected,
-Overview, llama.cpp, Models and Logs show and control it; pages it can't use (Fans on Linux) hide.
+the sidebar is that machine's: it describes its own pages (GET `/api/manifest`), so Overview,
+llama.cpp, Models, Storage and Logs show and control it, its Settings show read-only, and pages it
+can't use (Fans on Linux) aren't there. A machine running Brumesse before 2.5 gets the old fixed
+pages. Update every machine to the same version when you can.
 
 Where the runner listens is **Listen on** on the Devices page (`runner_bind` in `config.json`): an
 address, or `tailscale` for this machine's Tailscale address. Left empty it means `0.0.0.0` (every
@@ -235,7 +239,9 @@ manager.py            entry point (terminal and the app)
 config.example.json   what config.json looks like; your settings live outside the repo (below)
 hm/
   platform/           what differs per OS: base.py (shared POSIX parts), darwin.py (macOS), linux.py (systemd)
-  registry.py         actions and status cards, and which actions a linked machine may run
+  registry.py         actions, status cards, pages and panels (the manifest), and what a linked machine may run
+  overview.py         the Overview page as panels
+  settings_form.py    the Settings page as a form panel, and what it may save
   config.py paths.py  settings layers, every file location
   system.py           memory, GPU limit, stay awake, network addresses
   ollama.py           Ollama: environment, models, load/unload, pull/delete, its cards and actions
@@ -250,7 +256,9 @@ hm/
 ui/
   index.html style.css  the window and its glass design
   js/core.js js/main.js shared helpers, the sidebar, polling, the device switch
-  js/pages/*.js         one file per page
+  js/pages/*.js         the custom pages (llama.cpp, Models, Benchmark, Fans, Clients, Devices, Logs)
+  js/panels/*.js        the generic panels other pages are made of (meter, table, form, ...)
+modules/              drop-in packages that add cards, actions and pages without touching hm/ or ui/
 app/main.swift        the macOS window (vibrancy) and menu-bar icon; build-app.sh builds it
 app/icon.png          the app icon, made by app/make_icon.py from app/icon-photo.jpg
 app/MenuIcon*.png     the menu-bar silhouette; ui/brand.png is the sidebar's copy of the icon
@@ -262,8 +270,10 @@ To add an engine (LM Studio, MLX, vLLM, …): write `hm/<engine>.py`, register a
 (or `scope="system"` for anything a linked machine must not do), and import it in `hm/server.py`. If it needs an OS command, add it to `hm/platform/` and call
 it through `P`; an action only some machines can do takes `needs="<feature>"`. The
 Overview shows the card with Start, Restart and Stop, the terminal gets `start key`, and linked
-Macs get exactly the actions marked `engine`. A new page is one file in `ui/js/pages/` added to
-`PAGES` in `ui/js/main.js`.
+machines get exactly the actions marked `engine`. A new page is usually Python only:
+`registry.page(...)` plus `@registry.panel(...)` functions that return data for the generic panels
+(see `modules/README.md`). A page that needs its own controls is a file in `ui/js/pages/`,
+registered with `custom=True` and listed in `CUSTOM` in `ui/js/main.js`.
 
 The window's server listens on 127.0.0.1 only, checks the Host header and needs a per-run token,
 so other web pages can't drive it.

@@ -258,8 +258,13 @@ class Linux(Platform):
         v = _show(SELF_UNIT, True, "LoadState", "UnitFileState")
         user = os.environ.get("USER") or os.path.basename(self.home)
         _, linger = run(["loginctl", "show-user", user, "-p", "Linger", "--value"], timeout=5)
-        return {"enabled": v.get("UnitFileState") == "enabled", "supported": v.get("LoadState") == "loaded",
-                "linger": linger.strip() == "yes"}
+        supported, linger = v.get("LoadState") == "loaded", linger.strip() == "yes"
+        if not supported:
+            hint = "Run ./install-linux.sh on this machine first."
+        else:
+            hint = "brumesse.service starts with your user session." + (
+                "" if linger else " To start it at boot without logging in: sudo loginctl enable-linger $USER")
+        return {"enabled": v.get("UnitFileState") == "enabled", "supported": supported, "linger": linger, "hint": hint}
 
     def autostart(self, on, log=print):
         st = self.autostart_state()

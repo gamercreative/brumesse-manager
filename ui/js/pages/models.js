@@ -49,7 +49,7 @@ function ollamaTable(o) {
 async function refresh() {
   if (!root) return;
   try { lib = await api("/api/library"); }
-  catch (e) { setHTML($("#gguf", root), `<div class="empty">${esc(e.message)}</div>`); return; }
+  catch (e) { if (root) setHTML($("#gguf", root), `<div class="empty">${esc(e.message)}</div>`); return; }
   if (!root) return;
   setHTML($("#ggufRoot", root), `Scanned <code>${esc(lib.gguf.root)}</code> · split files show as one model · a tuned preset reads the file to pick context, engram, MTP and vision settings for this machine.`);
   setHTML($("#gguf", root), ggufTable(lib.gguf));

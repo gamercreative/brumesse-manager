@@ -63,19 +63,39 @@ card, button, CLI command and remote capability all disappear together.
 `GET /api/manifest` (allowed remotely, data only):
 
 ```json
-{"api": 1, "os": "linux", "machine": "lab-main", "version": "2.3", "features": ["..."],
- "pages": [{"id": "overview", "title": "Overview", "icon": "grid", "scope": "target",
-            "panels": [{"id": "memory", "type": "meter", "title": "Memory",
-                        "source": "/api/panel/memory", "actions": []}]},
-           {"id": "llama", "title": "llama.cpp", "icon": "chip", "scope": "target", "custom": true}]}
+{"api": 1, "os": "linux", "machine": "lab-main", "version": "2.5", "features": ["autostart"],
+ "pages": [{"id": "overview", "title": "Overview", "icon": "grid", "scope": "target", "order": 10,
+            "custom": false,
+            "panels": [{"id": "memory", "type": "meter", "title": "Memory", "refresh": 2,
+                        "source": "/api/panel?id=memory", "actions": []}]},
+           {"id": "llama", "title": "llama.cpp", "icon": "chip", "scope": "target", "order": 20,
+            "custom": true, "panels": []}]}
 ```
 
-Panels register like cards: `@panel("overview", "memory", "meter", "Memory", order=10)` on a
-function returning the panel's data; `GET /api/panel/<id>` serves it. Types: `meter`, `stats`,
-`cards`, `table`, `form`, `log`, `actions`. The UI keeps an allow-list of types and icons,
-escapes every string, shows "update Brumesse" for an unknown type, and uses today's fixed pages
-when a machine has no manifest (2.2 and older). Custom pages (llama.cpp, Models, Benchmark)
-only appear or disappear through the manifest; their JS stays in `ui/js/pages/`.
+- **Registering.** `registry.page(id, title, icon, order, scope, custom, needs)` adds a sidebar
+  entry; `@registry.panel(page, id, type, title, order, refresh=, remote=, save=, needs=)` on a
+  function `data(settings, remote) -> dict` adds a panel. `GET /api/panel?id=<id>` serves the
+  data (`null` hides the panel for now). Ids are lowercase `[a-z0-9_-]`, checked when registered.
+- **Types**: `meter`, `stats`, `cards`, `table`, `form`, `log`, `actions`
+  (`registry.PANEL_TYPES`; each has one renderer in `ui/js/panels/`, data shapes at the top of
+  each file). A panel's buttons name actions (`{"action": "stop:llama"}`), actions with an
+  argument (`{"do": "proc:kill", "arg": "4242"}`) or pages (`{"page": "settings"}`); the
+  window enables an action button only if the machine lists it in `caps`.
+- **Forms** save through `POST /api/form` → the panel's `save(values)`, which checks its own
+  fields (an allow-list with types and ranges). The route is local-only, so a linked machine's
+  forms are read-only: Settings shows its values and says where to change them.
+- **What the window does**: builds the sidebar from the controlled machine's manifest plus this
+  machine's local pages (Clients, Devices); rebuilds it on every switch, without a reload;
+  refetches a machine's manifest on switch and when its version changes; waits at most 1.5 s
+  for it, so an offline machine never freezes the switch. It escapes every string, only draws
+  the seven types, only draws icons from `ICONS` in `core.js` (anything else becomes a cube),
+  and drops pages whose id doesn't pass the same check as the server's. An unknown panel type
+  or custom page shows "needs a newer Brumesse in this window". A machine without a manifest
+  (2.4 and older) gets the fixed pages it always had, and Settings stays this machine's.
+- **Custom pages** (JS in `ui/js/pages/`): llama.cpp, Models, Benchmark as asked; also Fans
+  (live sliders and a curve), Logs (tabs that follow the end of the file), Clients and Devices
+  (this machine only: copying keys and config snippets). They appear or disappear through the
+  manifest. Overview and Settings are panels; `modules/storage` adds a page with no JS.
 
 ## Security model
 
@@ -87,7 +107,7 @@ only appear or disappear through the manifest; their JS stays in `ui/js/pages/`.
   never in the page. Routes are local-only unless marked `remote_ok`; actions are `engine`
   (a linked machine may run them) or `system` (only on the machine itself).
 - **Bind**: `runner_bind` = `tailscale` (Linux default), `lan`, `0.0.0.0` or an address. If
-  the wanted address is missing (Tailscale down), the runner retries every 30 s and says so;
+  the wanted address is missing (Tailscale down), the runner retries every 15 s and says so;
   it never falls back to 0.0.0.0 by itself.
 - **Root on Linux**: `install-linux.sh` installs a root-owned helper that writes only
   whitelisted `OLLAMA_*` values into Ollama's drop-in, and a sudoers rule that allows exactly
@@ -193,3 +213,32 @@ them), the helper and sudo rule, `install-linux.sh`, systemd-run, journal access
   configurator linked to the runner from the Devices page, the switcher showed it, `stop:llama`
   and `start:llama` ran on the runner, a system action was refused. Unverified: the same against
   lab-main over Tailscale.
+
+**Phase E (manifest and panels).** The sidebar comes from the controlled machine.
+
+- The panel URL is `/api/panel?id=<id>`, not `/api/panel/<id>`: routes are exact matches and a
+  path parameter would be the router's only one. The query is part of the signed path, so a
+  linked machine's panel requests are signed like any other.
+- Overview panels are built from the status payload. `status.recent()` reuses the last payload
+  for 3 s, so six panels and the 2 s status poll cost one status computation, not seven.
+- The process list became a table panel; Stop and Force kill are the `proc:stop` and
+  `proc:kill` actions (system scope, `pid` argument checked as digits, the pid must still be a
+  related process). `/api/processes` and `/api/kill` are gone.
+- Settings is a form panel with its own checks: a POST can only change the form's fields, with
+  their types and ranges. Login on/off moved to its own panel; its wording comes from the
+  platform (`autostart_state()["hint"]`), so no `if linux` outside `hm/platform/`.
+- The old `overview.js` stays only for linked machines before 2.5; its local-only parts are gone.
+  `settings.js` is deleted. Version 2.5.
+- Fixed on the way: a status reply that arrived after a switch could overwrite the new machine's
+  status (the subtitle then blamed the wrong machine); pages that refresh after a slow request
+  could touch a page that was already closed; action arguments were checked with `match`, which
+  let a trailing newline through.
+- Left room for: per-device keys and an admin scope (`manifest(remote, ...)` and `allowed(name,
+  remote)` are the two places a scope would replace the boolean); systemd, Docker, disk and backup
+  modules (a package under `modules/` with a page, panels and actions, like `modules/storage`).
+- Checked: unit tests (manifest shape, remote filtering, ids, form checks, a failing panel, the
+  storage module and that no JS names it), signed HTTP through a link, and in a browser with two
+  instances: switching changes the sidebar without a reload (a runner without fans and GPU limit
+  drops the Fans page and the GPU stat), Settings is read-only for the linked machine, a runner
+  without a manifest gets the fixed pages, a "future" runner gets update notes, and a runner that
+  sends HTML in every field gets it shown as text with nothing run.
