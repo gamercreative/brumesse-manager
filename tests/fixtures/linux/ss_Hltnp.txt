@@ -1,0 +1,8 @@
+LISTEN 0      4096   127.0.0.53%lo:53         0.0.0.0:*                                              
+LISTEN 0      4096       127.0.0.1:11434      0.0.0.0:*                                              
+LISTEN 0      128          0.0.0.0:22         0.0.0.0:*                                              
+LISTEN 0      5          127.0.0.1:8765       0.0.0.0:*    users:(("python3",pid=2211,fd=4))         
+LISTEN 0      5    100.101.102.103:8766       0.0.0.0:*    users:(("python3",pid=2211,fd=5))         
+LISTEN 0      512          0.0.0.0:8080       0.0.0.0:*    users:(("llama-server",pid=3307,fd=3))    
+LISTEN 0      4096            [::]:22            [::]:*                                              
+LISTEN 0      4096               *:9090             *:*    users:(("node_exporter",pid=901,fd=3))    
