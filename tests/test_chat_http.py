@@ -1,0 +1,254 @@
+"""HTTP, remote-guard, validation, path-redaction, and CLI tests for Phase 1 chat."""
+import io
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from contextlib import redirect_stderr, redirect_stdout
+from http.server import ThreadingHTTPServer
+from unittest import mock
+
+from hm import chat_store, chat_worker, cli, paths, remote, server
+from tests.fakes import temp_config
+
+KEY = "chat-http-test-key"
+SECRET_REPO_PATH = "/super/secret/local/repo/path"
+
+
+class ChatHTTPTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.remote_path = mock.patch.object(paths, "REMOTE_PATH", os.path.join(cls.tmp.name, "remote.json"))
+        cls.chat_db = mock.patch.object(paths, "CHAT_DB", os.path.join(cls.tmp.name, "chat.db"))
+        cls.remote_path.start()
+        cls.chat_db.start()
+
+        cls.local_srv = ThreadingHTTPServer(("127.0.0.1", 0), server.LocalHandler)
+        cls.local_port = cls.local_srv.server_address[1]
+        server.ALLOWED_HOSTS.add("127.0.0.1:%d" % cls.local_port)
+        threading.Thread(target=cls.local_srv.serve_forever, daemon=True).start()
+        cls.local_url = "http://127.0.0.1:%d" % cls.local_port
+
+        cls.runner_srv = ThreadingHTTPServer(("127.0.0.1", 0), server.RunnerHandler)
+        threading.Thread(target=cls.runner_srv.serve_forever, daemon=True).start()
+        cls.runner_url = "http://127.0.0.1:%d" % cls.runner_srv.server_address[1]
+
+        with open(paths.REMOTE_PATH, "w") as f:
+            json.dump({
+                "runner_key": KEY,
+                "links": [{"id": "self", "name": "self", "url": cls.runner_url, "key": KEY}],
+            }, f)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.local_srv.shutdown()
+        cls.local_srv.server_close()
+        cls.runner_srv.shutdown()
+        cls.runner_srv.server_close()
+        cls.chat_db.stop()
+        cls.remote_path.stop()
+        cls.tmp.cleanup()
+
+    def setUp(self):
+        remote._NONCE_SEEN.clear()
+        for ext in ("", "-wal", "-shm"):
+            p = paths.CHAT_DB + ext
+            if os.path.exists(p):
+                os.unlink(p)
+
+    def local_req(self, method, path, body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        headers = {"X-Token": server.TOKEN}
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(self.local_url + path, data=data, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode()
+
+    def via_link(self, method, path, body=None):
+        code, data, _ = remote.proxy("self", method, path, json.dumps(body).encode() if body is not None else None)
+        return code, data.decode()
+
+    def _cfg(self, enabled=True, remote_on=True, allow_full=False, repos=None):
+        return {
+            "defaults": {},
+            "machines": {
+                "test-machine": {
+                    "chat_enabled": enabled,
+                    "chat_remote": remote_on,
+                    "chat_allow_full": allow_full,
+                    "chat_repos": repos if repos is not None else {
+                        "demo": {"path": SECRET_REPO_PATH, "base": "main", "check": ["python3", "-m", "unittest"]}
+                    },
+                }
+            },
+        }
+
+    def test_both_guards_return_403_across_all_routes(self):
+        routes = [
+            ("GET", "/api/chat", None),
+            ("GET", "/api/chat/thread?id=abc", None),
+            ("POST", "/api/chat/new", {"agent": "hermes", "mode": "edit"}),
+            ("POST", "/api/chat/send", {"id": "abc", "text": "hi", "key": "k1"}),
+            ("POST", "/api/chat/stop", {"turn": "t1"}),
+            ("POST", "/api/chat/approve", {"turn": "t1", "request_id": "r1", "choice": "once"}),
+            ("GET", "/api/chat/diff?id=abc", None),
+            ("POST", "/api/chat/pr", {"id": "abc"}),
+            ("POST", "/api/chat/discard", {"id": "abc"}),
+        ]
+        # Guard 1: chat_enabled = False -> 403 locally and remotely
+        with temp_config(self._cfg(enabled=False, remote_on=True)):
+            for method, path, body in routes:
+                c_loc, _ = self.local_req(method, path, body)
+                c_rem, _ = self.via_link(method, path, body)
+                self.assertEqual(c_loc, 403, (method, path))
+                self.assertEqual(c_rem, 403, (method, path))
+
+        # Guard 2: chat_enabled = True, chat_remote = False -> local ok, remote 403
+        with temp_config(self._cfg(enabled=True, remote_on=False)):
+            c_loc, _ = self.local_req("GET", "/api/chat")
+            self.assertEqual(c_loc, 200)
+            for method, path, body in routes:
+                c_rem, _ = self.via_link(method, path, body)
+                self.assertEqual(c_rem, 403, (method, path))
+
+    def test_echo_not_listed_and_no_repo_path_in_responses(self):
+        with temp_config(self._cfg(enabled=True, remote_on=True)):
+            code, raw = self.via_link("GET", "/api/chat")
+            self.assertEqual(code, 200)
+            self.assertNotIn(SECRET_REPO_PATH, raw)
+            data = json.loads(raw)
+            self.assertEqual(data["repos"], [{"name": "demo", "base": "main"}])
+            self.assertNotIn("echo", [a["name"] for a in data["agents"]])
+
+            code, raw_new = self.via_link("POST", "/api/chat/new", {"agent": "qwen", "repo": "demo", "mode": "edit"})
+            self.assertEqual(code, 200)
+            self.assertNotIn(SECRET_REPO_PATH, raw_new)
+            cid = json.loads(raw_new)["id"]
+
+            # Even if a chat record had an internal worktree path, responses must hide it
+            with chat_store.connect() as conn, chat_store._tx(conn):
+                conn.execute("UPDATE chats SET worktree = ? WHERE id = ?", (SECRET_REPO_PATH + "/wt", cid))
+
+            code, raw_send = self.via_link("POST", "/api/chat/send", {"id": cid, "text": "hello", "key": "k-1"})
+            self.assertEqual(code, 200)
+            self.assertNotIn(SECRET_REPO_PATH, raw_send)
+
+            code, raw_thread = self.via_link("GET", "/api/chat/thread?id=" + cid)
+            self.assertEqual(code, 200)
+            self.assertNotIn(SECRET_REPO_PATH, raw_thread)
+            self.assertNotIn("worktree", json.loads(raw_thread)["chat"])
+
+            code, raw_list = self.via_link("GET", "/api/chat")
+            self.assertEqual(code, 200)
+            self.assertNotIn(SECRET_REPO_PATH, raw_list)
+            self.assertNotIn("worktree", json.loads(raw_list)["chats"][0])
+
+    def test_unknown_agent_repo_and_mode_return_400(self):
+        with temp_config(self._cfg(enabled=True, remote_on=True, allow_full=False)):
+            for payload in (
+                {"agent": "bogus", "mode": "edit"},
+                {"agent": "echo", "mode": "edit"},  # hidden without BRUMESSE_TEST_ECHO=1
+                {"agent": "qwen", "repo": "missing", "mode": "edit"},
+                {"agent": "qwen", "mode": "edit"},
+                {"agent": "hermes", "repo": "demo", "mode": "edit"},
+                {"agent": "hermes", "mode": "bogus"},
+                {"agent": "hermes", "mode": "full"},
+            ):
+                code, _ = self.local_req("POST", "/api/chat/new", payload)
+                self.assertEqual(code, 400, payload)
+
+        with temp_config(self._cfg(enabled=True, remote_on=True, allow_full=True)):
+            code, _ = self.local_req("POST", "/api/chat/new", {"agent": "hermes", "mode": "full"})
+            self.assertEqual(code, 200)
+
+    def test_send_idempotency_stop_and_discard(self):
+        with temp_config(self._cfg(enabled=True, remote_on=True)), mock.patch.object(chat_worker, "wake_worker"):
+            code, raw = self.via_link("POST", "/api/chat/new", {"agent": "hermes", "mode": "edit"})
+            self.assertEqual(code, 200)
+            cid = json.loads(raw)["id"]
+
+            c1, r1 = self.via_link("POST", "/api/chat/send", {"id": cid, "text": "hi", "key": "dup-1"})
+            c2, r2 = self.via_link("POST", "/api/chat/send", {"id": cid, "text": "hi", "key": "dup-1"})
+            self.assertEqual((c1, c2), (200, 200))
+            t1 = json.loads(r1)["turn"]
+            t2 = json.loads(r2)["turn"]
+            self.assertEqual(t1["id"], t2["id"])
+
+            # Bad text / missing chat
+            c_empty, _ = self.via_link("POST", "/api/chat/send", {"id": cid, "text": "  ", "key": "k2"})
+            self.assertEqual(c_empty, 400)
+            c_404, _ = self.via_link("POST", "/api/chat/send", {"id": "nonexistent00", "text": "hi", "key": "k3"})
+            self.assertEqual(c_404, 404)
+
+            # Discard refused while queued
+            c_disc, _ = self.via_link("POST", "/api/chat/discard", {"id": cid})
+            self.assertEqual(c_disc, 409)
+
+            # Stop queued turn, then discard succeeds
+            c_stop, _ = self.via_link("POST", "/api/chat/stop", {"turn": t1["id"]})
+            self.assertEqual(c_stop, 200)
+            c_disc2, _ = self.via_link("POST", "/api/chat/discard", {"id": cid})
+            self.assertEqual(c_disc2, 200)
+
+    def test_cli_chat_commands(self):
+        repo_dir = os.path.join(self.tmp.name, "real_git_repo")
+        non_git_dir = os.path.join(self.tmp.name, "not_a_repo")
+        os.makedirs(repo_dir, exist_ok=True)
+        os.makedirs(non_git_dir, exist_ok=True)
+        subprocess.run(["git", "init"], cwd=repo_dir, check=True, capture_output=True)
+
+        with temp_config({"defaults": {}, "machines": {}}) as cfg_path:
+            def run_cli(*args):
+                out, err = io.StringIO(), io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    rc = cli.main(["chat", *args])
+                return rc, out.getvalue(), err.getvalue()
+
+            rc, out, _ = run_cli("on")
+            self.assertEqual(rc, 0)
+            rc, out, _ = run_cli("remote", "on")
+            self.assertEqual(rc, 0)
+            rc, _, err = run_cli("repo", "add", "bad", non_git_dir)
+            self.assertNotEqual(rc, 0)
+            self.assertIn("Not a Git", err)
+
+            rc, out, _ = run_cli("repo", "add", "myrepo", repo_dir, "--base", "main", "--check", "python3 -m unittest")
+            self.assertEqual(rc, 0)
+            self.assertIn("['python3', '-m', 'unittest']", out)
+
+            with open(cfg_path) as f:
+                saved = json.load(f)["machines"]["test-machine"]
+            self.assertTrue(saved["chat_enabled"])
+            self.assertTrue(saved["chat_remote"])
+            self.assertEqual(saved["chat_repos"]["myrepo"]["check"], ["python3", "-m", "unittest"])
+
+            with mock.patch.dict(os.environ, {"BRUMESSE_TEST_ECHO": "1"}):
+                rc, out, _ = run_cli("send", "--agent", "echo", "--mode", "edit", "hello from cli")
+                self.assertEqual(rc, 0)
+                cid = out.split()[1]
+
+            rc, raw_json, _ = run_cli("list", "--json")
+            self.assertEqual(rc, 0)
+            self.assertNotIn(repo_dir, raw_json)
+            listed = json.loads(raw_json)
+            self.assertEqual(listed[0]["id"], cid)
+
+            rc, shown, _ = run_cli("show", cid)
+            self.assertEqual(rc, 0)
+            self.assertIn("hello from cli", shown)
+
+            rc, _, _ = run_cli("repo", "remove", "myrepo")
+            self.assertEqual(rc, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

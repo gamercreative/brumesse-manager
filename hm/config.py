@@ -45,6 +45,11 @@ DEFAULTS = {
     "runner_enabled": False,
     "runner_port": 8766,
     "runner_bind": "",  # an address, or "tailscale"; empty: the platform's default (see remote.py)
+    # chat
+    "chat_enabled": False,
+    "chat_remote": False,
+    "chat_allow_full": False,
+    "chat_repos": {},
 }
 
 

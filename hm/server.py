@@ -18,8 +18,8 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # Importing these registers their cards, actions, pages and panels.
-from . import (bench, clients, fans, hermes, lifecycle, library, llama, modules, ollama, overview, paths,  # noqa: F401
-               registry, remote, settings_form, system)
+from . import (bench, chat_agents, chat_store, chat_worker, clients, fans, hermes, lifecycle, library, llama,  # noqa: F401
+               modules, ollama, overview, paths, registry, remote, settings_form, system)
 from . import VERSION
 from .config import machine_name, save_settings, settings
 from .jobs import JOB
@@ -361,6 +361,177 @@ def r_link_test(req):
     return remote.hello(l["url"], l["key"])
 
 
+# ---------------------------------------------------------------- chat
+
+def _chat_guard(req):
+    s = settings()
+    if not s.get("chat_enabled"):
+        return s, (403, {"error": "Chat is disabled on this machine."})
+    if req.remote and not s.get("chat_remote"):
+        return s, (403, {"error": "Remote chat is disabled on this machine."})
+    return s, None
+
+
+@route("GET", "/api/chat", remote_ok=True)
+def r_chat(req):
+    s, err = _chat_guard(req)
+    if err:
+        return err
+    repos = [{"name": name, "base": (info or {}).get("base") or "main"}
+             for name, info in sorted((s.get("chat_repos") or {}).items())]
+    return {
+        "agents": chat_agents.list_agents(s),
+        "repos": repos,
+        "modes": chat_agents.list_modes(s),
+        "chats": chat_store.list_chats(),
+        "queue": chat_store.queue_snapshot(),
+    }
+
+
+@route("GET", "/api/chat/thread", remote_ok=True)
+def r_chat_thread(req):
+    _, err = _chat_guard(req)
+    if err:
+        return err
+    cid = str(req.q("id", "") or "").strip()
+    if not cid:
+        return 400, {"error": "missing id"}
+    try:
+        after = int(req.q("after", "0") or 0)
+    except ValueError:
+        return 400, {"error": "bad after"}
+    chat = chat_store.get_chat(cid)
+    if chat is None:
+        return 404, {"error": "no such chat"}
+    events = chat_store.list_events(cid, after=after, limit=chat_store.MAX_EVENTS_PAGE)
+    turns = chat_store.list_turns(cid)
+    last = events[-1]["seq"] if events else max(0, after)
+    return {"chat": chat_store.public_chat(chat), "turns": turns, "events": events, "last": last}
+
+
+@route("POST", "/api/chat/new", remote_ok=True)
+def r_chat_new(req):
+    s, err = _chat_guard(req)
+    if err:
+        return err
+    b = req.body
+    try:
+        agent, repo, mode = chat_agents.validate_new_chat(s, b.get("agent"), b.get("repo"), b.get("mode"))
+    except ValueError as e:
+        return 400, {"error": str(e)}
+    chat = chat_store.create_chat(agent, repo, mode)
+    return {"id": chat["id"]}
+
+
+@route("POST", "/api/chat/send", remote_ok=True)
+def r_chat_send(req):
+    _, err = _chat_guard(req)
+    if err:
+        return err
+    b = req.body
+    cid = str(b.get("id") or "").strip()
+    if not cid:
+        return 400, {"error": "missing id"}
+    try:
+        turn = chat_store.add_turn(cid, b.get("text"), b.get("key"),
+                                   client=req.client if req.remote else "local")
+    except LookupError as e:
+        return 404, {"error": str(e)}
+    except ValueError as e:
+        return 400, {"error": str(e)}
+    if turn["status"] == "queued":
+        chat_worker.wake_worker()
+    return {"turn": turn}
+
+
+@route("POST", "/api/chat/stop", remote_ok=True)
+def r_chat_stop(req):
+    _, err = _chat_guard(req)
+    if err:
+        return err
+    tid = str(req.body.get("turn") or "").strip()
+    if not tid:
+        return 400, {"error": "missing turn"}
+    try:
+        chat_store.stop_turn(tid)
+    except LookupError as e:
+        return 404, {"error": str(e)}
+    return {"ok": True}
+
+
+@route("POST", "/api/chat/approve", remote_ok=True)
+def r_chat_approve(req):
+    _, err = _chat_guard(req)
+    if err:
+        return err
+    b = req.body
+    tid = str(b.get("turn") or "").strip()
+    request_id = str(b.get("request_id") or "").strip()
+    choice = str(b.get("choice") or "").strip()
+    if not tid or not request_id or choice not in ("once", "deny"):
+        return 400, {"error": "turn, request_id, and choice ('once' or 'deny') are required"}
+    turn = chat_store.get_turn(tid)
+    if turn is None:
+        return 404, {"error": "no such turn"}
+    if turn["status"] != "waiting_approval":
+        return 409, {"error": "turn is not waiting for approval"}
+    chat = chat_store.get_chat(turn["chat_id"])
+    agent = chat_agents.get_agent(chat["agent"]) if chat else None
+    if agent is None:
+        return 400, {"error": "unknown agent"}
+    try:
+        agent.approve(turn, request_id, choice)
+    except ValueError as e:
+        return 400, {"error": str(e)}
+    return {"ok": True}
+
+
+@route("GET", "/api/chat/diff", remote_ok=True)
+def r_chat_diff(req):
+    _, err = _chat_guard(req)
+    if err:
+        return err
+    cid = str(req.q("id", "") or "").strip()
+    if not cid:
+        return 400, {"error": "missing id"}
+    if chat_store.get_chat(cid) is None:
+        return 404, {"error": "no such chat"}
+    return {"stat": "", "diff": "", "cut": False}
+
+
+@route("POST", "/api/chat/pr", remote_ok=True)
+def r_chat_pr(req):
+    _, err = _chat_guard(req)
+    if err:
+        return err
+    cid = str(req.body.get("id") or "").strip()
+    if not cid:
+        return 400, {"error": "missing id"}
+    chat = chat_store.get_chat(cid)
+    if chat is None:
+        return 404, {"error": "no such chat"}
+    if chat_store.has_active_turn(cid):
+        return 409, {"error": "Cannot open a PR while a turn is active."}
+    return 400, {"error": "No branch to open a PR from."}
+
+
+@route("POST", "/api/chat/discard", remote_ok=True)
+def r_chat_discard(req):
+    _, err = _chat_guard(req)
+    if err:
+        return err
+    cid = str(req.body.get("id") or "").strip()
+    if not cid:
+        return 400, {"error": "missing id"}
+    try:
+        chat_store.discard_chat(cid)
+    except LookupError as e:
+        return 404, {"error": str(e)}
+    except RuntimeError as e:
+        return 409, {"error": str(e)}
+    return {"ok": True}
+
+
 # ---------------------------------------------------------------- HTTP plumbing
 
 class _Base(BaseHTTPRequestHandler):
@@ -515,8 +686,11 @@ def serve(port, open_browser=False, background=True):
     srv = ThreadingHTTPServer(("127.0.0.1", port), LocalHandler)
     url = "http://127.0.0.1:%d/" % port
     print("Brumesse %s on %s" % (VERSION, url), flush=True)
-    remote.sync_runner(RunnerHandler, settings())
+    s = settings()
+    remote.sync_runner(RunnerHandler, s)
     threading.Thread(target=_keep_runner_in_sync, daemon=True).start()
+    if s.get("chat_enabled"):
+        chat_worker.start_worker()
     if background:
         lifecycle.start_background()
     if open_browser:

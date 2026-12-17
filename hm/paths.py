@@ -18,6 +18,8 @@ STATE_DIR = P.paths["state"]
 LLAMA_STATE = os.path.join(STATE_DIR, "llama.json")
 BENCH_PATH = os.path.join(STATE_DIR, "bench.json")
 REMOTE_PATH = os.path.join(STATE_DIR, "remote.json")
+CHAT_DB = os.path.join(STATE_DIR, "chat.db")
+CHAT_WORKTREES = os.path.join(STATE_DIR, "chat-worktrees")
 
 LOG_DIR = P.paths["logs"]
 LLAMA_LOG = os.path.join(LOG_DIR, "llama-server.log")

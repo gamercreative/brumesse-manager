@@ -1,0 +1,136 @@
+"""Unit tests for hm.chat_worker (FIFO execution, stop, crash isolation, flock, approvals)."""
+import os
+import tempfile
+import time
+import unittest
+
+from hm import chat_agents, chat_store, chat_worker
+
+
+class _CrashingAgent(chat_agents.Agent):
+    name = "crash"
+    label = "Crash"
+
+    def run(self, ctx):
+        raise RuntimeError("agent exploded")
+
+
+def _wait_until(pred, timeout=5.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        val = pred()
+        if val:
+            return val
+        time.sleep(0.02)
+    raise AssertionError("timed out waiting for condition")
+
+
+class ChatWorkerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = os.path.join(self.tmp.name, "chat.db")
+        self.lock = os.path.join(self.tmp.name, "chat.lock")
+        self.workers = []
+
+    def tearDown(self):
+        for w in self.workers:
+            w.stop()
+        self.tmp.cleanup()
+
+    def _start_worker(self, agents_map=None):
+        w = chat_worker.Worker(
+            db_path=self.db,
+            lock_path=self.lock,
+            settings_fn=lambda: {"chat_enabled": True},
+            agents_map=agents_map,
+            poll_interval=0.05,
+        )
+        self.workers.append(w)
+        return w, w.start()
+
+    def test_echo_fifo_and_session(self):
+        w, ok = self._start_worker()
+        self.assertTrue(ok)
+        c1 = chat_store.create_chat("echo", None, "edit", db_path=self.db)
+        c2 = chat_store.create_chat("echo", None, "edit", db_path=self.db)
+        t1 = chat_store.add_turn(c1["id"], "alpha", "k1", db_path=self.db)
+        t2 = chat_store.add_turn(c2["id"], "beta", "k2", db_path=self.db)
+        w.wake()
+
+        _wait_until(lambda: chat_store.get_turn(t2["id"], db_path=self.db)["status"] == "done")
+        r1 = chat_store.get_turn(t1["id"], db_path=self.db)
+        r2 = chat_store.get_turn(t2["id"], db_path=self.db)
+        self.assertEqual(r1["status"], "done")
+        self.assertEqual(r1["answer"], "alpha")
+        self.assertEqual(r2["answer"], "beta")
+        self.assertLessEqual(r1["finished"], r2["started"])
+        self.assertEqual(chat_store.get_chat(c1["id"], db_path=self.db)["session_id"], "echo-" + c1["id"])
+
+    def test_stop_running_turn(self):
+        w, ok = self._start_worker()
+        self.assertTrue(ok)
+        c = chat_store.create_chat("echo", None, "edit", db_path=self.db)
+        t = chat_store.add_turn(c["id"], "sleep:3.0", "k1", db_path=self.db)
+        w.wake()
+
+        _wait_until(lambda: chat_store.get_turn(t["id"], db_path=self.db)["status"] == "running")
+        chat_store.stop_turn(t["id"], db_path=self.db)
+        final = _wait_until(lambda: (
+            lambda tr: tr if tr["status"] == "stopped" else None
+        )(chat_store.get_turn(t["id"], db_path=self.db)))
+        self.assertEqual(final["status"], "stopped")
+
+    def test_crashing_agent_marks_failed_and_keeps_going(self):
+        agents = dict(chat_agents.AGENTS, crash=_CrashingAgent())
+        w, ok = self._start_worker(agents_map=agents)
+        self.assertTrue(ok)
+        c1 = chat_store.create_chat("crash", None, "edit", db_path=self.db)
+        c2 = chat_store.create_chat("echo", None, "edit", db_path=self.db)
+        t1 = chat_store.add_turn(c1["id"], "boom", "k1", db_path=self.db)
+        t2 = chat_store.add_turn(c2["id"], "still alive", "k2", db_path=self.db)
+        w.wake()
+
+        _wait_until(lambda: chat_store.get_turn(t2["id"], db_path=self.db)["status"] == "done")
+        failed = chat_store.get_turn(t1["id"], db_path=self.db)
+        self.assertEqual(failed["status"], "failed")
+        self.assertIn("agent exploded", failed["error"])
+
+    def test_flock_prevents_second_worker(self):
+        w1, ok1 = self._start_worker()
+        self.assertTrue(ok1)
+        w2, ok2 = self._start_worker()
+        self.assertFalse(ok2)
+        w1.stop()
+        ok2_after = w2.start()
+        self.assertTrue(ok2_after)
+
+    def test_approval_allow_and_deny(self):
+        w, ok = self._start_worker()
+        self.assertTrue(ok)
+        c = chat_store.create_chat("echo", None, "edit", db_path=self.db)
+        t_allow = chat_store.add_turn(c["id"], "approve:ls -la", "k1", db_path=self.db)
+        w.wake()
+
+        waiting = _wait_until(lambda: (
+            lambda tr: tr if tr["status"] == "waiting_approval" else None
+        )(chat_store.get_turn(t_allow["id"], db_path=self.db)))
+        chat_agents.get_agent("echo").approve(waiting, "req-1", "once")
+        done = _wait_until(lambda: (
+            lambda tr: tr if tr["status"] == "done" else None
+        )(chat_store.get_turn(t_allow["id"], db_path=self.db)))
+        self.assertEqual(done["answer"], "approve:ls -la")
+
+        t_deny = chat_store.add_turn(c["id"], "approve:rm -rf x", "k2", db_path=self.db)
+        w.wake()
+        waiting2 = _wait_until(lambda: (
+            lambda tr: tr if tr["status"] == "waiting_approval" else None
+        )(chat_store.get_turn(t_deny["id"], db_path=self.db)))
+        chat_agents.get_agent("echo").approve(waiting2, "req-1", "deny")
+        failed = _wait_until(lambda: (
+            lambda tr: tr if tr["status"] == "failed" else None
+        )(chat_store.get_turn(t_deny["id"], db_path=self.db)))
+        self.assertEqual(failed["error"], "denied")
+
+
+if __name__ == "__main__":
+    unittest.main()

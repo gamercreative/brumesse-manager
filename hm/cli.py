@@ -1,9 +1,10 @@
 """Terminal commands (same engine as the window)."""
 import sys
 
-from . import jobs, llama, processes, registry, server  # noqa: F401  (server registers everything)
-from .config import settings
+from . import chat_agents, chat_store, jobs, llama, processes, registry, server  # noqa: F401  (server registers everything)
+from .config import save_settings, settings, update_settings
 from .status import status
+from .util import run as run_cmd
 
 USAGE = """Brumesse: run and watch the local model stack on this machine.
 
@@ -24,6 +25,7 @@ USAGE = """Brumesse: run and watch the local model stack on this machine.
   manager.py kill PID [--force]        stop one of them (PID from `ps`)
   manager.py apply                     push settings to Hermes config + Ollama
   manager.py actions                   list every action and who may run it
+  manager.py chat ...                  manage chat queue, repos, and turns
   manager.py serve [--port N] [--open] web UI and runner (used by Brumesse.app and brumesse.service)
 """
 
@@ -130,6 +132,179 @@ def pair_cmd(argv):
     return 0
 
 
+def _chat_repo_add(args):
+    import os
+    import re
+    import shlex
+    if len(args) < 2:
+        print("Usage: manager.py chat repo add NAME PATH [--base BRANCH] [--check \"COMMAND\"]",
+              file=sys.stderr)
+        return 2
+    name, raw_path = args[0], args[1]
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", name):
+        print("Invalid repo name %r: use letters, digits, ., _, -" % name, file=sys.stderr)
+        return 2
+    base, check_cmd = "main", []
+    i = 2
+    while i < len(args):
+        flag = args[i]
+        if flag == "--base" and i + 1 < len(args):
+            base = args[i + 1].strip() or "main"
+            i += 2
+        elif flag == "--check" and i + 1 < len(args):
+            try:
+                check_cmd = shlex.split(args[i + 1])
+            except ValueError as e:
+                print("Invalid --check command: %s" % e, file=sys.stderr)
+                return 2
+            if not check_cmd:
+                print("--check command cannot be empty", file=sys.stderr)
+                return 2
+            i += 2
+        else:
+            print("Unknown or incomplete option: %s" % flag, file=sys.stderr)
+            return 2
+    full_path = os.path.abspath(os.path.expanduser(raw_path))
+    if not os.path.isdir(full_path):
+        print("Not a directory: %s" % full_path, file=sys.stderr)
+        return 1
+    code, out = run_cmd(["git", "-C", full_path, "rev-parse", "--git-dir"], timeout=10)
+    if code != 0:
+        print("Not a Git repository (%s): %s" % (full_path, out or "git rev-parse failed"), file=sys.stderr)
+        return 1
+    s = settings()
+    repos = dict(s.get("chat_repos") or {})
+    repos[name] = {"path": full_path, "base": base, "check": check_cmd}
+    save_settings(dict(s, chat_repos=repos))
+    print("Repo %s added (%s, base %s)." % (name, full_path, base))
+    if check_cmd:
+        print("Check command allowed to run: %r" % check_cmd)
+    return 0
+
+
+def _chat_send(args):
+    s = settings()
+    agent, repo, mode = "", None, "edit"
+    parts = []
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--agent" and i + 1 < len(args):
+            agent = args[i + 1]
+            i += 2
+        elif a == "--repo" and i + 1 < len(args):
+            repo = args[i + 1]
+            i += 2
+        elif a == "--mode" and i + 1 < len(args):
+            mode = args[i + 1]
+            i += 2
+        elif a.startswith("--"):
+            print("Unknown or incomplete option: %s" % a, file=sys.stderr)
+            return 2
+        else:
+            parts.append(a)
+            i += 1
+    text = " ".join(parts).strip()
+    if not agent or not text:
+        print("Usage: manager.py chat send --agent A [--repo R] [--mode M] TEXT", file=sys.stderr)
+        return 2
+    try:
+        agent, repo, mode = chat_agents.validate_new_chat(s, agent, repo, mode)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 2
+    chat = chat_store.create_chat(agent, repo, mode)
+    turn = chat_store.add_turn(chat["id"], text, key=chat_store.new_id(), client="cli")
+    print("Chat %s   Turn %s   status %s" % (chat["id"], turn["id"], turn["status"]))
+    return 0
+
+
+def chat_cmd(argv):
+    import json
+    args = argv[1:]
+    if not args:
+        s = settings()
+        q = chat_store.queue_snapshot()
+        print("Chat: %s   Remote: %s   Full mode: %s" % (
+            "on" if s.get("chat_enabled") else "off",
+            "on" if s.get("chat_remote") else "off",
+            "on" if s.get("chat_allow_full") else "off",
+        ))
+        repos = s.get("chat_repos") or {}
+        if repos:
+            print("Repos:")
+            for name, info in sorted(repos.items()):
+                info = info or {}
+                chk = "   check: %r" % info["check"] if info.get("check") else ""
+                print("  %-16s base %-10s %s%s" % (name, info.get("base") or "main", info.get("path") or "", chk))
+        else:
+            print("Repos: none")
+        running = q["running"]["turn_id"] if q["running"] else "idle"
+        print("Queue: %s   queued: %d" % (running, len(q["queued"])))
+        return 0
+    sub = args[0]
+    if len(args) == 1 and sub in ("on", "off"):
+        update_settings(chat_enabled=(sub == "on"))
+        print("Chat %s." % sub)
+        return 0
+    if sub == "remote" and len(args) == 2 and args[1] in ("on", "off"):
+        update_settings(chat_remote=(args[1] == "on"))
+        print("Remote chat %s." % args[1])
+        return 0
+    if sub == "repo" and len(args) >= 2 and args[1] == "add":
+        return _chat_repo_add(args[2:])
+    if sub == "repo" and len(args) == 3 and args[1] == "remove":
+        s = settings()
+        repos = dict(s.get("chat_repos") or {})
+        if args[2] not in repos:
+            print("Unknown repo: %s" % args[2], file=sys.stderr)
+            return 1
+        repos.pop(args[2])
+        save_settings(dict(s, chat_repos=repos))
+        print("Repo %s removed." % args[2])
+        return 0
+    if sub == "list":
+        chats = chat_store.list_chats()
+        if "--json" in args[1:]:
+            print(json.dumps(chats, indent=2))
+            return 0
+        if not chats:
+            print("No chats.")
+            return 0
+        for c in chats:
+            pos = " (#%d in queue)" % c["queue_pos"] if c.get("queue_pos") else ""
+            print("%s  %-7s  %-12s  %-4s  %-16s  %s%s" % (
+                c["id"], c["agent"], c["repo"] or "-", c["mode"], c["status"] or "empty",
+                c["title"] or "(no messages)", pos,
+            ))
+        return 0
+    if sub == "send":
+        return _chat_send(args[1:])
+    if sub == "show" and len(args) == 2:
+        chat = chat_store.get_chat(args[1])
+        if chat is None:
+            print("No such chat: %s" % args[1], file=sys.stderr)
+            return 1
+        print("Chat %s   agent=%s   repo=%s   mode=%s   state=%s" % (
+            chat["id"], chat["agent"], chat["repo"] or "-", chat["mode"], chat["state"],
+        ))
+        for t in chat_store.list_turns(chat["id"]):
+            print("\n[%s] turn %s: %s" % (t["status"], t["id"], t["prompt"]))
+            if t.get("answer"):
+                print("Answer: %s" % t["answer"])
+            if t.get("error"):
+                print("Error: %s" % t["error"])
+        events = chat_store.list_events(chat["id"], after=0, limit=500)
+        if events:
+            print("\nEvents (%d):" % len(events))
+            for ev in events:
+                print("  #%d [%s] %s" % (ev["seq"], ev["kind"], ev["text"]))
+        return 0
+    print("Usage: manager.py chat [on|off | remote on|off | repo add|remove ... | list [--json] | send ... | show ID]",
+          file=sys.stderr)
+    return 2
+
+
 def main(argv):
     if argv and argv[0] == "fan-set":  # runs as root from the password prompt: touch nothing else
         from . import fans
@@ -150,6 +325,8 @@ def main(argv):
         return runner_cmd(argv)
     if cmd == "pair":
         return pair_cmd(argv)
+    if cmd == "chat":
+        return chat_cmd(argv)
     if cmd == "serve":
         port = int(argv[argv.index("--port") + 1]) if "--port" in argv else 8765
         server.serve(port, "--open" in argv)
