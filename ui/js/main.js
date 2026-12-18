@@ -11,11 +11,12 @@ import fans from "./pages/fans.js";
 import clients from "./pages/clients.js";
 import devices from "./pages/devices.js";
 import logs from "./pages/logs.js";
+import chat from "./pages/chat.js";
 
-const CUSTOM = { llama, models, bench, fans, clients, devices, logs };
+const CUSTOM = { chat, llama, models, bench, fans, clients, devices, logs };
 // A linked machine without a manifest (Brumesse before 2.5) gets the fixed pages it always had.
 const LEGACY = [overview, llama, models, bench, fans, logs];
-const ORDER = { overview: 10, llama: 20, models: 30, bench: 40, fans: 50, clients: 60, devices: 70, settings: 80, logs: 90 };
+const ORDER = { overview: 10, chat: 15, llama: 20, models: 30, bench: 40, fans: 50, clients: 60, devices: 70, settings: 80, logs: 90 };
 const PAGE_ID = /^[a-z][a-z0-9_-]{0,31}$/;
 
 const manifests = {};  // "local" or link id -> manifest, or null for a machine that has none

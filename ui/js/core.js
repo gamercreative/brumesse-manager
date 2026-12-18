@@ -62,6 +62,7 @@ export const ICONS = {
   devices: P('<rect x="2.5" y="5" width="13" height="9.5" rx="1.8"/><path d="M1.5 17.5h16"/><rect x="17" y="8" width="5" height="11" rx="1.5"/>'),
   sliders: P('<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>'),
   logs: P('<rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 8h8M8 12h8M8 16h5"/>'),
+  chat: P('<path d="M4 5.5h16a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H9l-4.5 3.5V17.5H4A1.5 1.5 0 0 1 2.5 16V7A1.5 1.5 0 0 1 4 5.5z"/><path d="M7.5 10h9M7.5 13h5.5"/>'),
   play: P('<path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="none"/>'),
   stop: P('<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none"/>'),
   restart: P('<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/>'),

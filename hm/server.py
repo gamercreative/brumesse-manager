@@ -30,6 +30,18 @@ modules.load_all()  # drop-in modules/ packages register their cards, actions an
 
 registry.page("logs", "Logs", "logs", 90, custom=True)
 
+
+def _sync_chat_page(s=None):
+    """The Chat page exists only while chat_enabled is on."""
+    s = s or settings()
+    if s.get("chat_enabled"):
+        registry.page("chat", "Chat", "chat", 15, custom=True)
+    else:
+        registry.PAGES.pop("chat", None)
+
+
+_sync_chat_page()
+
 TOKEN = secrets.token_urlsafe(24)
 ALLOWED_HOSTS = set()
 ROUTES = {}
@@ -118,6 +130,7 @@ def r_logs(req):
 
 @route("GET", "/api/manifest", remote_ok=True)
 def r_manifest(req):
+    _sync_chat_page()
     return registry.manifest(req.remote, machine_name(), VERSION)
 
 
@@ -217,6 +230,9 @@ def r_settings(req):
     new["llama_presets"], new["llama_preset"] = cur.get("llama_presets"), cur.get("llama_preset")
     s = save_settings(new)
     remote.sync_runner(RunnerHandler, s)
+    _sync_chat_page(s)
+    if s.get("chat_enabled"):
+        chat_worker.start_worker()
     return {"settings": s}
 
 
@@ -379,8 +395,13 @@ def r_chat(req):
         return err
     repos = [{"name": name, "base": (info or {}).get("base") or "main"}
              for name, info in sorted((s.get("chat_repos") or {}).items())]
+    agents = chat_agents.list_agents(s)
+    if chat_agents.echo_enabled():  # test-only agent, for checking the window by hand
+        a = chat_agents.get_agent("echo")
+        agents = agents + [{"name": a.name, "label": a.label, "needs_repo": a.needs_repo,
+                            "available": True, "reason": ""}]
     return {
-        "agents": chat_agents.list_agents(s),
+        "agents": agents,
         "repos": repos,
         "modes": chat_agents.list_modes(s),
         "chats": chat_store.list_chats(),
@@ -676,7 +697,11 @@ def _keep_runner_in_sync():
     while True:
         time.sleep(RUNNER_SYNC_EVERY)
         try:
-            remote.sync_runner(RunnerHandler, settings())
+            s = settings()
+            remote.sync_runner(RunnerHandler, s)
+            _sync_chat_page(s)
+            if s.get("chat_enabled"):
+                chat_worker.start_worker()  # `manager.py chat on` from a terminal takes effect here
         except Exception as e:  # a bad setting must not stop the loop; say what failed
             print("Brumesse: runner sync failed: %s" % e, file=sys.stderr, flush=True)
 
