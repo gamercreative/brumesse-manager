@@ -110,9 +110,16 @@ class Worker(object):
         except Exception as e:
             chat_store.finish_turn(turn["id"], "failed", error=str(e) or type(e).__name__, db_path=self.db_path)
             return
-        if ctx.stopped():
+        res_status = getattr(res, "status", None) if res else None
+        if ctx.stopped() or res_status == "stopped":
             chat_store.finish_turn(turn["id"], "stopped",
                                    answer=res.answer if res and res.answer else None,
+                                   db_path=self.db_path)
+            return
+        if res_status == "interrupted":
+            chat_store.finish_turn(turn["id"], "interrupted",
+                                   answer=res.answer if res and res.answer else None,
+                                   error=res.error if res and res.error else None,
                                    db_path=self.db_path)
             return
         if res and res.ok:
