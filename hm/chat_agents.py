@@ -1,4 +1,5 @@
 """Chat agent interface and built-in agent descriptors (Hermes, Qwen Code, and test-only Echo)."""
+import http.client
 import json
 import os
 import queue
@@ -12,6 +13,9 @@ from . import chat_store, hermes, paths
 
 MODES = ("ask", "edit", "full")
 MODE_LABELS = {"ask": "Ask", "edit": "Edit", "full": "Full"}
+# What a gateway that is down, restarting or answering nonsense can raise.
+_GATEWAY_ERRORS = (urllib.error.URLError, http.client.HTTPException, OSError, ValueError)
+LOST_CONTACT = "Lost contact with Hermes. The run may still be going on the gateway."
 
 
 class Result(object):
@@ -30,6 +34,9 @@ class Agent(object):
 
     def available(self, s):
         return True, ""
+
+    def recover(self, turn):
+        """A restart cut `turn` off. Clean up what may still be running outside Brumesse."""
 
     def run(self, ctx):
         raise NotImplementedError
@@ -152,7 +159,7 @@ class HermesAgent(Agent):
     def __init__(self, capabilities_timeout=1.5, request_timeout=15.0,
                  stream_open_timeout=15.0, poll_interval=2.0, stop_timeout=30.0,
                  retry_budget=120.0, retry_delay=2.0, delta_flush_interval=1.0,
-                 db_path=None):
+                 lost_timeout=120.0, recover_timeout=3.0, db_path=None):
         self.capabilities_timeout = capabilities_timeout
         self.request_timeout = request_timeout
         self.stream_open_timeout = stream_open_timeout
@@ -161,6 +168,8 @@ class HermesAgent(Agent):
         self.retry_budget = retry_budget
         self.retry_delay = retry_delay
         self.delta_flush_interval = delta_flush_interval
+        self.lost_timeout = lost_timeout
+        self.recover_timeout = recover_timeout
         self.db_path = db_path
 
     def _request_json(self, base_url, key, method, path, body=None, headers=None, timeout=None):
@@ -226,7 +235,7 @@ class HermesAgent(Agent):
             status, _, _ = self._request_json(
                 base_url, key, "GET", "/v1/capabilities", timeout=self.capabilities_timeout
             )
-        except (urllib.error.URLError, OSError, ValueError):
+        except _GATEWAY_ERRORS:
             return False, "Hermes API server is not reachable. Start the Hermes gateway first."
         if status in (401, 403):
             return False, "Hermes API rejected the configured key (HTTP %d)." % status
@@ -234,11 +243,19 @@ class HermesAgent(Agent):
             return False, "Hermes API server returned HTTP %d on /v1/capabilities." % status
         return True, ""
 
-    def _send_stop(self, base_url, key, run_id):
+    def _send_stop(self, base_url, key, run_id, timeout=None):
         try:
-            self._request_json(base_url, key, "POST", "/v1/runs/%s/stop" % run_id, body={})
-        except (urllib.error.URLError, OSError, ValueError):
+            self._request_json(base_url, key, "POST", "/v1/runs/%s/stop" % run_id, body={}, timeout=timeout)
+        except _GATEWAY_ERRORS:
             pass
+
+    def recover(self, turn):
+        """The run goes on at the gateway without us: ask once to stop it, so that it doesn't work
+        beside the next turn."""
+        run_id = turn.get("run_id")
+        base_url, key = _hermes_api_config()
+        if run_id and key:
+            self._send_stop(base_url, key, run_id, timeout=self.recover_timeout)
 
     def _sync_approval_from_run(self, ctx, base_url, key, run_id, fallback_ev=None):
         run_data = None
@@ -246,7 +263,7 @@ class HermesAgent(Agent):
             status, data, _ = self._request_json(base_url, key, "GET", "/v1/runs/%s" % run_id)
             if status == 200 and isinstance(data, dict):
                 run_data = data
-        except (urllib.error.URLError, OSError, ValueError):
+        except _GATEWAY_ERRORS:
             pass
         rec = _build_approval_record(run_data, fallback_ev=fallback_ev)
         if rec is not None:
@@ -375,7 +392,7 @@ class HermesAgent(Agent):
         )
         try:
             resp = urllib.request.urlopen(req, timeout=self.stream_open_timeout)
-        except (urllib.error.URLError, urllib.error.HTTPError, OSError):
+        except _GATEWAY_ERRORS:
             return None
         q = queue.Queue()
         t = threading.Thread(target=self._sse_reader, args=(resp, q), daemon=True)
@@ -416,7 +433,10 @@ class HermesAgent(Agent):
             t.join(timeout=1.0)
 
     def _poll_run(self, ctx, base_url, key, run_id, state):
+        """Ask for the run until it ends. Without a usable answer for lost_timeout seconds the turn
+        ends as interrupted, so a dead gateway can't hold the queue."""
         last_approval_key = None
+        last_usable = time.monotonic()
         while True:
             if ctx.stopped():
                 if not state["stop_sent"]:
@@ -425,16 +445,15 @@ class HermesAgent(Agent):
                     state["stop_sent_at"] = time.monotonic()
                 elif time.monotonic() - state["stop_sent_at"] >= self.stop_timeout:
                     return Result(False, answer="".join(state["streamed"]), status="stopped")
-            try:
-                status, data, raw = self._request_with_retry(
-                    base_url, key, "GET", "/v1/runs/%s" % run_id, stop_check=ctx.stopped
-                )
-            except (urllib.error.URLError, OSError, ValueError):
+            try:  # one plain request: retrying here would hide a stop and a lost gateway
+                status, data, raw = self._request_json(base_url, key, "GET", "/v1/runs/%s" % run_id)
+            except _GATEWAY_ERRORS:
                 status, data, raw = None, None, ""
-            if status == 200 and isinstance(data, dict):
+            run_status = data.get("status") if status == 200 and isinstance(data, dict) else None
+            if run_status and run_status != "unknown":
+                last_usable = time.monotonic()
                 if data.get("session_id"):
                     ctx.set_session(data["session_id"])
-                run_status = data.get("status")
                 if run_status == "waiting_for_approval":
                     rec = _build_approval_record(data)
                     if rec is not None:
@@ -471,22 +490,18 @@ class HermesAgent(Agent):
                         error=data.get("error") or "Hermes run was interrupted.",
                         status="interrupted",
                     )
-            elif status is not None and status not in (429, 503):
+            elif status is not None and status not in (200, 429, 503):
                 return Result(
                     False,
                     answer="".join(state["streamed"]),
                     error=_safe_error_detail(data, raw, "Hermes API returned HTTP %d." % status),
                 )
-            deadline = time.monotonic() + self.poll_interval
-            while time.monotonic() < deadline:
-                if ctx.stopped():
-                    if not state["stop_sent"]:
-                        self._send_stop(base_url, key, run_id)
-                        state["stop_sent"] = True
-                        state["stop_sent_at"] = time.monotonic()
-                        break
-                    if time.monotonic() - state["stop_sent_at"] >= self.stop_timeout:
-                        return Result(False, answer="".join(state["streamed"]), status="stopped")
+            elif time.monotonic() - last_usable >= self.lost_timeout:
+                return Result(False, answer="".join(state["streamed"]), status="interrupted", error=LOST_CONTACT)
+            # Once a stop is sent, look more often: the answer is due any moment.
+            pause = min(self.poll_interval, 0.5) if state["stop_sent"] else self.poll_interval
+            deadline = time.monotonic() + pause
+            while time.monotonic() < deadline and (state["stop_sent"] or not ctx.stopped()):
                 time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
 
     def run(self, ctx):
@@ -506,7 +521,7 @@ class HermesAgent(Agent):
                 headers={"Idempotency-Key": ctx.turn["id"]},
                 stop_check=ctx.stopped,
             )
-        except (urllib.error.URLError, OSError, ValueError):
+        except _GATEWAY_ERRORS:
             return Result(False, error="Hermes API server is not reachable. Start the Hermes gateway first.")
         if status is None:
             return Result(False, status="stopped")
@@ -563,7 +578,7 @@ class HermesAgent(Agent):
                     "choice": choice,
                 },
             )
-        except (urllib.error.URLError, OSError, ValueError):
+        except _GATEWAY_ERRORS:
             raise RuntimeError("Could not reach Hermes API server to submit approval.")
         if status in (200, 202, 204):
             chat_store.set_turn_approval(turn["id"], None, db_path=self.db_path)
@@ -574,7 +589,7 @@ class HermesAgent(Agent):
                 r_status, r_data, _ = self._request_json(base_url, key, "GET", "/v1/runs/%s" % run_id)
                 if r_status == 200 and isinstance(r_data, dict):
                     refreshed = _build_approval_record(r_data)
-            except (urllib.error.URLError, OSError, ValueError):
+            except _GATEWAY_ERRORS:
                 pass
             chat_store.set_turn_approval(turn["id"], refreshed, db_path=self.db_path)
             raise RuntimeError("Approval prompt is out of date; refreshed current run state.")

@@ -51,6 +51,8 @@ class _MockHermesState(object):
         self.stale_clears = False
         self.drop_after_first = False
         self.ignore_stop = False
+        self.run_answer = None
+        self.stop_delay = 0.0
 
 
 class _ReuseHTTPServer(http.server.ThreadingHTTPServer):
@@ -116,6 +118,8 @@ def _make_handler(state):
                     cancelled["status"] = "cancelled"
                     cancelled["output"] = ""
                     self._send_json(200, cancelled)
+                elif state.run_answer is not None:
+                    self._send_json(*state.run_answer)
                 elif mode == "approval":
                     if choice is None:
                         if state.stale_once:
@@ -179,6 +183,10 @@ def _make_handler(state):
                         time.sleep(0.01)
                     return
 
+                if state.mode == "lost":
+                    self._write_sse_chunk('data: {"event": "message.delta", "delta": "Half an answer"}\n\n')
+                    return
+
                 if state.mode == "hang_until_stop":
                     self._write_sse_chunk(": open\n\n")
                     state.stop_event.wait(timeout=5.0)
@@ -231,6 +239,7 @@ def _make_handler(state):
                     state.stops.append(self.path)
                 if not state.ignore_stop:
                     state.stop_event.set()
+                time.sleep(state.stop_delay)
                 self._send_json(200, {"status": "stopping"})
                 return
 
@@ -516,6 +525,150 @@ class HermesAgentTest(unittest.TestCase):
         )(chat_store.get_turn(turn2["id"], db_path=self.db)))
         self.assertIn("503", failed["error"])
         self.assertGreaterEqual(len(self.state.posts), 2)
+
+
+class _HermesServerCase(unittest.TestCase):
+    setUp = HermesAgentTest.setUp
+    tearDown = HermesAgentTest.tearDown
+    _write_env = HermesAgentTest._write_env
+    _start_worker = HermesAgentTest._start_worker
+
+    def _wait_status(self, turn_id, status, timeout=5.0):
+        return _wait_until(lambda: (
+            lambda tr: tr if tr["status"] == status else None
+        )(chat_store.get_turn(turn_id, db_path=self.db)), timeout=timeout)
+
+
+class HermesLostContactTest(_HermesServerCase):
+    def setUp(self):
+        super(HermesLostContactTest, self).setUp()
+        self.state.mode = "lost"
+
+    def test_stop_after_a_lost_stream_is_quick(self):
+        self.state.run_answer = (200, {"status": "running"})
+        _, w = self._start_worker(poll_interval=2.0, stop_timeout=30.0)
+        chat = chat_store.create_chat("hermes", None, "edit", db_path=self.db)
+        turn = chat_store.add_turn(chat["id"], "Lost stream stop", "idem-lost-stop", db_path=self.db)
+        w.wake()
+
+        _wait_until(lambda: self.state.get_run_calls >= 1)
+        chat_store.stop_turn(turn["id"], db_path=self.db)
+        stopped = self._wait_status(turn["id"], "stopped", timeout=2.0)
+        self.assertEqual(stopped["status"], "stopped")
+        self.assertEqual(len(self.state.stops), 1)
+
+    def test_a_dead_gateway_ends_the_turn_and_frees_the_queue(self):
+        self.state.run_answer = (200, {"status": "running"})
+        agent = chat_agents.HermesAgent(
+            capabilities_timeout=1.0,
+            request_timeout=2.0,
+            stream_open_timeout=2.0,
+            poll_interval=0.05,
+            stop_timeout=0.3,
+            retry_budget=0.4,
+            retry_delay=0.05,
+            delta_flush_interval=0.05,
+            db_path=self.db,
+        )
+        agent.lost_timeout = 1.0
+        w = chat_worker.Worker(
+            db_path=self.db,
+            lock_path=self.lock,
+            settings_fn=lambda: {"chat_enabled": True},
+            agents_map={"hermes": agent, "echo": chat_agents.EchoAgent()},
+            poll_interval=0.03,
+        )
+        self.workers.append(w)
+        self.assertTrue(w.start())
+
+        chat = chat_store.create_chat("hermes", None, "edit", db_path=self.db)
+        turn = chat_store.add_turn(chat["id"], "Dead gateway", "idem-dead-gw", db_path=self.db)
+        echo_chat = chat_store.create_chat("echo", None, "edit", db_path=self.db)
+        nxt = chat_store.add_turn(echo_chat["id"], "next", "idem-dead-next", db_path=self.db)
+        w.wake()
+
+        _wait_until(lambda: self.state.get_run_calls >= 1)
+        self.server.shutdown()
+        self.server.server_close()
+
+        interrupted = self._wait_status(turn["id"], "interrupted", timeout=5.0)
+        self.assertEqual(interrupted["answer"], "Half an answer")
+        self.assertEqual(
+            interrupted["error"],
+            "Lost contact with Hermes. The run may still be going on the gateway.",
+        )
+        after = self._wait_status(nxt["id"], "done", timeout=5.0)
+        self.assertEqual(after["status"], "done")
+
+    def test_unknown_status_counts_as_lost(self):
+        self.state.run_answer = (200, {"status": "unknown"})
+        agent, w = self._start_worker()
+        agent.lost_timeout = 0.4
+        chat = chat_store.create_chat("hermes", None, "edit", db_path=self.db)
+        turn = chat_store.add_turn(chat["id"], "Unknown status", "idem-lost-unknown", db_path=self.db)
+        w.wake()
+
+        interrupted = self._wait_status(turn["id"], "interrupted", timeout=3.0)
+        self.assertEqual(interrupted["status"], "interrupted")
+
+    def test_busy_answers_count_as_lost(self):
+        self.state.run_answer = (503, {"error": "busy"})
+        agent, w = self._start_worker()
+        agent.lost_timeout = 0.4
+        chat = chat_store.create_chat("hermes", None, "edit", db_path=self.db)
+        turn = chat_store.add_turn(chat["id"], "Busy answers", "idem-lost-busy", db_path=self.db)
+        w.wake()
+
+        interrupted = self._wait_status(turn["id"], "interrupted", timeout=3.0)
+        self.assertEqual(interrupted["status"], "interrupted")
+
+    def test_waiting_for_approval_is_not_lost(self):
+        self.state.run_answer = (200, _load_json_fixture("hermes_run_waiting_approval.json"))
+        agent, w = self._start_worker()
+        agent.lost_timeout = 0.3
+        chat = chat_store.create_chat("hermes", None, "edit", db_path=self.db)
+        turn = chat_store.add_turn(chat["id"], "Approval wait", "idem-lost-approval", db_path=self.db)
+        w.wake()
+
+        self._wait_status(turn["id"], "waiting_approval", timeout=5.0)
+        time.sleep(1.0)
+        still = chat_store.get_turn(turn["id"], db_path=self.db)
+        self.assertEqual(still["status"], "waiting_approval")
+
+        chat_store.stop_turn(turn["id"], db_path=self.db)
+        stopped = self._wait_status(turn["id"], "stopped", timeout=5.0)
+        self.assertEqual(stopped["status"], "stopped")
+
+    def test_lost_timeout_default(self):
+        self.assertEqual(chat_agents.HermesAgent().lost_timeout, 120.0)
+        self.assertEqual(chat_agents.HermesAgent(lost_timeout=1.5).lost_timeout, 1.5)
+
+
+class HermesRecoverTest(_HermesServerCase):
+    def test_recover_sends_stop_for_the_run(self):
+        agent = chat_agents.HermesAgent()
+        agent.recover({"id": "t1", "run_id": "run_x"})
+        self.assertEqual(self.state.stops, ["/v1/runs/run_x/stop"])
+
+    def test_recover_without_run_id_sends_nothing(self):
+        agent = chat_agents.HermesAgent()
+        agent.recover({"id": "t1", "run_id": None})
+        self.assertEqual(self.state.stops, [])
+
+    def test_recover_with_gateway_shut_down_returns_none(self):
+        self.server.shutdown()
+        self.server.server_close()
+        agent = chat_agents.HermesAgent()
+        self.assertIsNone(agent.recover({"id": "t1", "run_id": "run_x"}))
+
+    def test_recover_returns_quickly_when_gateway_stalls(self):
+        self.state.stop_delay = 1.5
+        agent = chat_agents.HermesAgent()
+        agent.recover_timeout = 0.2
+        started = time.monotonic()
+        agent.recover({"id": "t1", "run_id": "run_x"})
+        elapsed = time.monotonic() - started
+        self.assertLess(elapsed, 1.0)
 
 
 if __name__ == "__main__":
