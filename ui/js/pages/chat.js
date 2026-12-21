@@ -5,15 +5,16 @@ let pollTimer = null;
 let pageEpoch = 0;
 let threadEpoch = 0;
 
-let meta = { agents: [], repos: [], modes: [], chats: [], queue: null };
+let meta = { agents: [], repos: [], chats: [], queue: null };
 let openId = null;
 let turns = [];
-let lastSeq = 0;
+let lastSeq = 0;      // the newest event we have
+let lastRev = null;   // the newest change of a turn we have; null before the first load
 let seenSeq = new Set();
 let turnViews = new Map();
 let sending = false;
 let failedSend = null;
-let threadInFlight = false;
+let threadLoad = null;  // the newest load of a thread: {te, done}
 let lastRenderedEmpty = null;
 
 function makeKey() {
@@ -64,11 +65,17 @@ function selectedAgentObj() {
   return (meta.agents || []).find((a) => a.name === name) || null;
 }
 
+// The modes of the chosen agent; none when it has nothing to choose (Hermes).
+function selectedModes() {
+  const agent = selectedAgentObj();
+  return (agent && agent.modes) || [];
+}
+
 function selectedModeId() {
-  const allowed = (meta.modes || []).filter((m) => m.allowed !== false);
+  const modes = selectedModes();
   const saved = store.get("chat.mode", "edit");
-  if (allowed.some((m) => m.id === saved)) return saved;
-  return allowed.length ? allowed[0].id : "edit";
+  if (modes.some((m) => m.id === saved)) return saved;
+  return modes.length ? modes[0].id : "";
 }
 
 function selectedRepoName() {
@@ -161,7 +168,7 @@ function renderHead() {
     const agentObj = selectedAgentObj();
     const needsRepo = !!(agentObj && agentObj.needs_repo);
     const repoName = selectedRepoName();
-    const modes = (meta.modes || []).filter((m) => m.allowed !== false);
+    const modes = selectedModes();
     const modeId = selectedModeId();
 
     const agentOpts = agents.length
@@ -177,7 +184,7 @@ function renderHead() {
     setHTML(head, `<div class="chat-pickers">
       <label class="field">Agent<select id="pickAgent">${agentOpts}</select></label>
       ${needsRepo ? `<label class="field">Repository<select id="pickRepo">${repoOpts}</select></label>` : ""}
-      <label class="field">Mode<select id="pickMode">${modeOpts}</select></label>
+      ${modes.length ? `<label class="field">Mode<select id="pickMode">${modeOpts}</select></label>` : ""}
       ${warn}
     </div>`);
     return;
@@ -188,6 +195,8 @@ function renderHead() {
     setHTML(head, '<div class="chat-head-title">Chat</div>');
     return;
   }
+  const agent = (meta.agents || []).find((a) => a.name === chat.agent);
+  const mode = agent && (agent.modes || []).length ? chat.mode : "";
   const active = currentActiveTurn();
   let badge = "";
   if (chat.queue_pos) {
@@ -201,8 +210,13 @@ function renderHead() {
   setHTML(head, `<div class="chat-head-title">${esc(chat.title || "New chat")}</div>
     <span class="pill">${esc(agentLabel(chat.agent))}</span>
     ${chat.repo ? `<span class="pill">${esc(chat.repo)}</span>` : ""}
-    <span class="pill">${esc(chat.mode)}</span>
+    ${mode ? `<span class="pill">${esc(mode)}</span>` : ""}
     ${badge}`);
+}
+
+// A message that couldn't be sent is only offered again in its own chat.
+function failedHere() {
+  return failedSend && failedSend.cid === openId ? failedSend : null;
 }
 
 function updateComposerButtons() {
@@ -235,9 +249,10 @@ function updateComposerButtons() {
     if (queueBtn) queueBtn.classList.add("hidden");
   }
 
-  if (failedSend) {
+  const failed = failedHere();
+  if (failed) {
     retryBar.classList.remove("hidden");
-    retryMsg.textContent = failedSend.error || "Send failed.";
+    retryMsg.textContent = failed.error || "Send failed.";
     retryBtn.disabled = sending;
   } else {
     retryBar.classList.add("hidden");
@@ -397,11 +412,11 @@ function syncTurnView(tv, turn) {
       tv.statusEl.append(sp, lbl);
     } else if (turn.status === "waiting_approval") {
       tv.statusEl.textContent = "Waiting for approval…";
-    } else if (turn.status === "stopped" || turn.status === "interrupted") {
+    } else if (turn.status === "stopped") {
       tv.statusEl.textContent = statusLabel(turn.status);
-    } else if (turn.status === "failed") {
+    } else if (turn.status === "failed" || turn.status === "interrupted") {
       tv.statusEl.classList.add("bad");
-      tv.statusEl.textContent = turn.error ? `Failed: ${turn.error}` : "Failed";
+      tv.statusEl.textContent = statusLabel(turn.status) + (turn.error ? `: ${turn.error}` : "");
     } else {
       tv.statusEl.classList.add("hidden");
     }
@@ -459,12 +474,20 @@ function renderStream(newTurns, newEvents, forceScroll) {
 
 function resetStreamState() {
   lastSeq = 0;
+  lastRev = null;
   seenSeq = new Set();
   turnViews = new Map();
   turns = [];
   lastRenderedEmpty = null;
   const stream = root && $("#chatStream", root);
   if (stream) stream.textContent = "";
+}
+
+// The only place that changes which chat is open: what was still loading for the old one is stale.
+function setOpen(cid) {
+  openId = cid;
+  threadEpoch += 1;
+  resetStreamState();
 }
 
 function scheduleNextPoll() {
@@ -480,37 +503,49 @@ async function fetchMeta(pe, target) {
   meta = {
     agents: d.agents || [],
     repos: d.repos || [],
-    modes: d.modes || [],
     chats: d.chats || [],
     queue: d.queue || null,
   };
   return true;
 }
 
-async function fetchThread(pe, te, target, cid, forceScroll = false) {
-  if (!cid || threadInFlight) return;
-  threadInFlight = true;
+// Loads of one chat run one after the other, so a refresh asked for while a poll is out (after
+// sending or approving) isn't lost. Another chat never waits for the old one.
+function fetchThread(pe, te, target, cid, forceScroll = false) {
+  if (!cid || te !== threadEpoch) return Promise.resolve();
+  const before = threadLoad && threadLoad.te === te ? threadLoad.done : Promise.resolve();
+  threadLoad = { te, done: before.then(() => loadThread(pe, te, target, cid, forceScroll)) };
+  return threadLoad.done;
+}
+
+// Fetch only what is new: events after lastSeq, and turns that changed after lastRev.
+async function loadThread(pe, te, target, cid, forceScroll) {
+  const current = () => root && pe === pageEpoch && te === threadEpoch && target === state.target;
+  let more = true;
   try {
-    const d = await api(`/api/chat/thread?id=${encodeURIComponent(cid)}&after=${lastSeq}`);
-    if (!root || pe !== pageEpoch || te !== threadEpoch || target !== state.target || cid !== openId) return;
-    turns = d.turns || [];
-    const evs = d.events || [];
-    if (evs.length) lastSeq = Math.max(lastSeq, d.last || evs[evs.length - 1].seq);
-    renderStream(turns, evs, forceScroll);
+    while (more) {
+      if (!current()) return;
+      const from = lastSeq;
+      const since = lastRev === null ? "" : `&since=${lastRev}`;
+      const d = await api(`/api/chat/thread?id=${encodeURIComponent(cid)}&after=${from}${since}`);
+      if (!current()) return;
+      const byId = new Map(turns.map((t) => [t.id, t]));
+      for (const t of d.turns || []) byId.set(t.id, t);
+      turns = [...byId.values()];
+      lastRev = d.rev ?? null;
+      lastSeq = Math.max(from, d.last || 0);
+      more = !!d.more && lastSeq > from;
+      renderStream(turns, d.events || [], forceScroll);
+    }
     renderHead();
     updateComposerButtons();
   } catch (e) {
-    if (!root || pe !== pageEpoch || te !== threadEpoch || target !== state.target) return;
-    if (e.status === 404) {
-      openId = null;
-      resetStreamState();
-      renderList();
-      renderHead();
-      renderStream([], [], false);
-      updateComposerButtons();
-    }
-  } finally {
-    threadInFlight = false;
+    if (!current() || e.status !== 404) return;  // anything else: the next poll tries again
+    setOpen(null);
+    renderList();
+    renderHead();
+    renderStream([], [], false);
+    updateComposerButtons();
   }
 }
 
@@ -522,8 +557,7 @@ async function pollOnce() {
     const ok = await fetchMeta(pe, target);
     if (!ok) return;
     if (openId !== null && !meta.chats.some((c) => c.id === openId)) {
-      openId = meta.chats.length ? meta.chats[0].id : null;
-      resetStreamState();
+      setOpen(meta.chats.length ? meta.chats[0].id : null);
     }
     renderList();
     renderHead();
@@ -546,15 +580,9 @@ async function initLoad() {
   try {
     const ok = await fetchMeta(pe, target);
     if (!ok) return;
-    const savedOpen = store.get("chat.open." + target, null);
-    if (savedOpen && meta.chats.some((c) => c.id === savedOpen)) {
-      openId = savedOpen;
-    } else if (meta.chats.length) {
-      openId = meta.chats[0].id;
-    } else {
-      openId = null;
-    }
-    resetStreamState();
+    const saved = store.get("chat.open." + target, null);
+    if (saved && meta.chats.some((c) => c.id === saved)) setOpen(saved);
+    else setOpen(meta.chats.length ? meta.chats[0].id : null);
     renderList();
     renderHead();
     if (openId !== null) {
@@ -573,16 +601,13 @@ async function initLoad() {
 
 function selectChat(cid) {
   if (cid === openId && cid !== null) return;
-  threadEpoch += 1;
-  openId = cid;
-  if (cid !== null) store.set("chat.open." + state.target, cid);
-  else store.set("chat.open." + state.target, null);
-  resetStreamState();
+  setOpen(cid);
+  store.set("chat.open." + state.target, cid);
   renderList();
   renderHead();
+  updateComposerButtons();
   if (cid === null) {
     renderStream([], [], false);
-    updateComposerButtons();
     const input = $("#chatInput", root);
     if (input) input.focus();
   } else {
@@ -594,17 +619,19 @@ async function sendMessage(isRetry = false) {
   if (!root || sending) return;
   const input = $("#chatInput", root);
   if (!input) return;
-  const text = isRetry && failedSend ? failedSend.text : input.value;
+  const failed = isRetry ? failedHere() : null;
+  if (isRetry && !failed) return;
+  const text = failed ? failed.text : input.value;
   if (!text.trim()) return;
 
-  const key = isRetry && failedSend ? failedSend.key : makeKey();
+  const key = failed ? failed.key : makeKey();
   const pe = pageEpoch;
   const target = state.target;
 
+  let cid = openId;
   sending = true;
   updateComposerButtons();
   try {
-    let cid = openId;
     if (cid === null) {
       const agent = selectedAgentName();
       const agentObj = selectedAgentObj();
@@ -613,16 +640,14 @@ async function sendMessage(isRetry = false) {
       const created = await api("/api/chat/new", { agent, repo, mode });
       if (!root || pe !== pageEpoch || target !== state.target) return;
       cid = created.id;
-      openId = cid;
-      threadEpoch += 1;
+      setOpen(cid);
       store.set("chat.open." + target, cid);
-      resetStreamState();
     }
     const te = threadEpoch;
     await api("/api/chat/send", { id: cid, text, key });
     if (!root || pe !== pageEpoch || target !== state.target) return;
-    input.value = "";
-    failedSend = null;
+    if (input.value === text) input.value = "";  // keep what was typed while this was on its way
+    if (failedSend && failedSend.cid === cid) failedSend = null;
     await fetchMeta(pe, target);
     if (!root || pe !== pageEpoch || target !== state.target) return;
     renderList();
@@ -630,7 +655,7 @@ async function sendMessage(isRetry = false) {
     scheduleNextPoll();
   } catch (e) {
     if (!root || pe !== pageEpoch || target !== state.target) return;
-    failedSend = { text, key, error: e.message || "Send failed" };
+    failedSend = { cid, text, key, error: e.message || "Send failed" };
     toast(failedSend.error);
   } finally {
     sending = false;
@@ -689,14 +714,11 @@ export default {
   mount(el) {
     root = el;
     pageEpoch += 1;
-    threadEpoch += 1;
     clearTimeout(pollTimer);
-    meta = { agents: [], repos: [], modes: [], chats: [], queue: null };
-    openId = null;
+    meta = { agents: [], repos: [], chats: [], queue: null };
     sending = false;
     failedSend = null;
-    threadInFlight = false;
-    resetStreamState();
+    setOpen(null);
 
     el.innerHTML = `<div class="chat-layout">
       <aside class="glass chat-side">
@@ -716,7 +738,7 @@ export default {
             <button type="button" class="btn small primary" id="chatRetryBtn">Try again</button>
           </div>
           <div class="chat-box-row">
-            <textarea id="chatInput" rows="2" placeholder="Ask Hermes or Qwen Code… (Enter to send, Shift+Enter for new line)"></textarea>
+            <textarea id="chatInput" aria-label="Message" rows="2" placeholder="Ask Hermes or Qwen Code… (Enter to send, Shift+Enter for new line)"></textarea>
             <button type="button" class="btn hidden" id="chatQueueBtn">Queue</button>
             <button type="button" class="btn primary" id="chatActBtn" disabled>${icon("play")}Send</button>
           </div>
@@ -767,7 +789,7 @@ export default {
 
     const input = $("#chatInput", el);
     input.addEventListener("input", () => {
-      if (failedSend && input.value !== failedSend.text) failedSend = null;
+      if (failedHere() && input.value !== failedSend.text) failedSend = null;
       updateComposerButtons();
     });
     input.addEventListener("keydown", (e) => {
