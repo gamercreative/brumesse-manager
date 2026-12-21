@@ -1,6 +1,7 @@
 """Action scopes: what a linked machine may run, checked on the real registrations."""
 import unittest
 
+import tests  # noqa: F401  (a temporary HOME, before hm is imported)
 from hm import registry, server  # noqa: F401  (importing server registers every action)
 
 # Things only the machine itself may do: passwords, system settings, login items, Hermes config,

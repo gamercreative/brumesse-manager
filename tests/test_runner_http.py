@@ -9,6 +9,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 from unittest import mock
 
+import tests  # noqa: F401  (a temporary HOME, before hm is imported)
 from hm import paths, remote, server
 from tests.fakes import FakeRun, fixture, patched_run
 

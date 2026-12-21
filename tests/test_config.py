@@ -4,6 +4,7 @@ import os
 import subprocess
 import unittest
 
+import tests  # noqa: F401  (a temporary HOME, before hm is imported)
 from hm import config, paths
 from tests.fakes import temp_config
 

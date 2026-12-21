@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import tests  # noqa: F401  (a temporary HOME, before hm is imported)
 from hm import hermes, ollama, paths, registry, server, status  # noqa: F401  (server registers every card)
 from hm.platform.darwin import Darwin
 from tests.fakes import FakeRun, fixture, patched_platform, patched_run, temp_config

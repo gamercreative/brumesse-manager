@@ -5,6 +5,7 @@ import stat
 import tempfile
 import unittest
 
+import tests  # noqa: F401  (a temporary HOME, before hm is imported)
 from hm import chat_store
 
 

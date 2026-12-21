@@ -1,6 +1,7 @@
 """The macOS platform, answered from command output captured on an M5 MacBook Air."""
 import unittest
 
+import tests  # noqa: F401  (a temporary HOME, before hm is imported)
 from hm.platform.darwin import Darwin
 from tests.fakes import FakeRun, fixture, patched_run
 from tests.test_status import DARWIN

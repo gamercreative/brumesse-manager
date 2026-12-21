@@ -4,6 +4,7 @@ import tempfile
 import time
 import unittest
 
+import tests  # noqa: F401  (a temporary HOME, before hm is imported)
 from hm import chat_agents, chat_store, chat_worker
 
 

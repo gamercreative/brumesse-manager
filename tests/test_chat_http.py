@@ -12,6 +12,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from http.server import ThreadingHTTPServer
 from unittest import mock
 
+import tests  # noqa: F401  (a temporary HOME, before hm is imported)
 from hm import chat_store, chat_worker, cli, paths, remote, server
 from tests.fakes import temp_config
 

@@ -8,6 +8,7 @@ import time
 import unittest
 from unittest import mock
 
+import tests  # noqa: F401  (a temporary HOME, before hm is imported)
 from hm import chat_agents, chat_store, chat_worker, hermes
 
 FIXTURES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "chat")

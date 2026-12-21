@@ -2,6 +2,7 @@
 import unittest
 from unittest import mock
 
+import tests  # noqa: F401  (a temporary HOME, before hm is imported)
 from hm import remote
 
 KEY = "test-key-not-a-real-one"

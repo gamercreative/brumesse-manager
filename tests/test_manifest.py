@@ -3,6 +3,7 @@ import os
 import unittest
 from unittest import mock
 
+import tests  # noqa: F401  (a temporary HOME, before hm is imported)
 from hm import modules, overview, registry, server, settings_form  # noqa: F401  (server registers everything)
 
 UI = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui")

@@ -6,6 +6,7 @@ from contextlib import ExitStack, redirect_stderr
 from http.server import BaseHTTPRequestHandler
 from unittest import mock
 
+import tests  # noqa: F401  (a temporary HOME, before hm is imported)
 from hm import remote
 
 

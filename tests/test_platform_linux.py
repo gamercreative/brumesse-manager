@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import tests  # noqa: F401  (a temporary HOME, before hm is imported)
 from hm.platform import linux as linux_mod
 from tests.fakes import FakeRun, fixture, linux_platform, patched_platform, patched_run
 
