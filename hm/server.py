@@ -416,16 +416,20 @@ def r_chat_thread(req):
     if not cid:
         return 400, {"error": "missing id"}
     try:
-        after = int(req.q("after", "0") or 0)
+        after, since = int(req.q("after") or 0), req.q("since")
+        since = int(since) if since else None
     except ValueError:
-        return 400, {"error": "bad after"}
+        return 400, {"error": "after and since must be numbers"}
     chat = chat_store.get_chat(cid)
     if chat is None:
         return 404, {"error": "no such chat"}
+    # Events first: the turn of every event sent here is then in `turns` too, or already known.
     events = chat_store.list_events(cid, after=after, limit=chat_store.MAX_EVENTS_PAGE)
-    turns = chat_store.list_turns(cid)
+    turns = chat_store.list_turns(cid, since=since)
     last = events[-1]["seq"] if events else max(0, after)
-    return {"chat": chat_store.public_chat(chat), "turns": turns, "events": events, "last": last}
+    more = len(events) == chat_store.MAX_EVENTS_PAGE and bool(chat_store.list_events(cid, after=last, limit=1))
+    return {"chat": chat_store.public_chat(chat), "turns": turns, "events": events, "last": last, "more": more,
+            "rev": max([t["rev"] for t in turns] + [since or 0])}
 
 
 @route("POST", "/api/chat/new", remote_ok=True)

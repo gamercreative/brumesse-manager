@@ -4,6 +4,7 @@ import json
 import os
 import secrets
 import sqlite3
+import threading
 import time
 
 from . import paths
@@ -17,6 +18,12 @@ PROMPT_MAX = 20000
 EVENT_MAX = 20000
 EVENT_CUT_NOTICE = "\n... [event cut at 20,000 characters]"
 MAX_EVENTS_PAGE = 500
+
+SCHEMA_VERSION = 1  # PRAGMA user_version; 0 is a database from before turns had a rev
+BUSY_SECONDS = 5.0
+
+# Every insert or update of a turn gives it the next number, so a window can ask what changed since N.
+_NEXT_REV = "(SELECT COALESCE(MAX(rev), 0) + 1 FROM turns)"
 
 _SCHEMA_STATEMENTS = (
     """CREATE TABLE IF NOT EXISTS chats (
@@ -50,7 +57,8 @@ _SCHEMA_STATEMENTS = (
         client TEXT,
         created REAL NOT NULL,
         started REAL,
-        finished REAL
+        finished REAL,
+        rev INTEGER NOT NULL DEFAULT 0
     )""",
     """CREATE TABLE IF NOT EXISTS events (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -70,13 +78,54 @@ def new_id():
     return secrets.token_hex(6)
 
 
+_CREATE_LOCK = threading.Lock()
+
+
 def _ensure_private_file(path):
-    folder = os.path.dirname(path)
-    if folder:
-        os.makedirs(folder, exist_ok=True)
-    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
-    os.close(fd)
+    """Create the database file, readable by this user only, if it isn't there yet.
+
+    Never open an existing one: closing any handle on a file drops all POSIX locks this process
+    holds on it, and SQLite's locks for our other connections are among them."""
+    with _CREATE_LOCK:
+        if not os.path.exists(path):
+            folder = os.path.dirname(path)
+            if folder:
+                os.makedirs(folder, exist_ok=True)
+            os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
     os.chmod(path, 0o600)
+
+
+def _use_wal(conn):
+    """In WAL mode readers don't block the writer. Changing into it doesn't wait for other
+    connections by itself, so keep trying for as long as any other statement would wait."""
+    deadline = time.monotonic() + BUSY_SECONDS
+    while True:
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            return
+        except sqlite3.OperationalError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.02)
+
+
+def _schema_version(conn):
+    return conn.execute("PRAGMA user_version").fetchone()[0]
+
+
+def _ensure_schema(conn):
+    """Create the tables, or bring those of an older version up to date."""
+    if _schema_version(conn) >= SCHEMA_VERSION:
+        return
+    with _tx(conn):
+        if _schema_version(conn) >= SCHEMA_VERSION:
+            return  # another connection did it while this one waited
+        for stmt in _SCHEMA_STATEMENTS:
+            conn.execute(stmt)
+        if "rev" not in [r["name"] for r in conn.execute("PRAGMA table_info(turns)")]:
+            conn.execute("ALTER TABLE turns ADD COLUMN rev INTEGER NOT NULL DEFAULT 0")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_turns_rev ON turns(rev)")
+        conn.execute("PRAGMA user_version = %d" % SCHEMA_VERSION)
 
 
 @contextlib.contextmanager
@@ -84,19 +133,13 @@ def connect(db_path=None):
     """Open one SQLite connection for this call and close it when done."""
     path = db_path or paths.CHAT_DB
     _ensure_private_file(path)
-    conn = sqlite3.connect(path, timeout=5.0, isolation_level=None)
+    conn = sqlite3.connect(path, timeout=BUSY_SECONDS, isolation_level=None)
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA busy_timeout=5000")
-        conn.execute("PRAGMA journal_mode=WAL")
+        _use_wal(conn)
         conn.execute("PRAGMA foreign_keys=ON")
-        row = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='events'"
-        ).fetchone()
-        if not row:
-            with _tx(conn):
-                for stmt in _SCHEMA_STATEMENTS:
-                    conn.execute(stmt)
+        _ensure_schema(conn)
         yield conn
     finally:
         conn.close()
@@ -240,8 +283,8 @@ def add_turn(chat_id, prompt, key, client=None, db_path=None):
         if chat["state"] != "open":
             raise ValueError("chat is discarded")
         conn.execute(
-            "INSERT INTO turns (id, chat_id, key, prompt, status, stop, client, created) "
-            "VALUES (?, ?, ?, ?, 'queued', 0, ?, ?)",
+            "INSERT INTO turns (id, chat_id, key, prompt, status, stop, client, created, rev) "
+            "VALUES (?, ?, ?, ?, 'queued', 0, ?, ?, %s)" % _NEXT_REV,
             (tid, chat_id, key, prompt, client, now),
         )
         if not chat["title"]:
@@ -259,10 +302,15 @@ def get_turn(turn_id, db_path=None):
     return _turn_dict(row)
 
 
-def list_turns(chat_id, db_path=None):
+def list_turns(chat_id, since=None, db_path=None):
+    """The turns of a chat, oldest first. With `since`, only those that changed after that rev."""
+    where, args = "chat_id = ?", [chat_id]
+    if since is not None:
+        where += " AND rev > ?"
+        args.append(int(since))
     with connect(db_path) as conn:
         rows = conn.execute(
-            "SELECT * FROM turns WHERE chat_id = ? ORDER BY created ASC, rowid ASC", (chat_id,)
+            "SELECT * FROM turns WHERE %s ORDER BY created ASC, rowid ASC" % where, args
         ).fetchall()
     return [_turn_dict(r) for r in rows]
 
@@ -303,7 +351,7 @@ def claim_next_turn(db_path=None):
         if trow is None:
             return None
         conn.execute(
-            "UPDATE turns SET status = 'running', started = ? WHERE id = ?",
+            "UPDATE turns SET status = 'running', started = ?, rev = %s WHERE id = ?" % _NEXT_REV,
             (now, trow["id"]),
         )
         conn.execute("UPDATE chats SET updated = ? WHERE id = ?", (now, trow["chat_id"]))
@@ -313,16 +361,21 @@ def claim_next_turn(db_path=None):
 
 
 def recover_interrupted(db_path=None):
-    """Mark turns left running or waiting_approval from a prior process as interrupted."""
+    """Mark turns left running or waiting_approval by a process that is gone as interrupted; returns them."""
     now = time.time()
     with connect(db_path) as conn, _tx(conn):
-        cur = conn.execute(
-            "UPDATE turns SET status = 'interrupted', approval = NULL, finished = ?, "
-            "error = COALESCE(error, 'Interrupted by restart') "
-            "WHERE status IN ('running', 'waiting_approval')",
-            (now,),
-        )
-        return cur.rowcount
+        ids = [r["id"] for r in conn.execute(
+            "SELECT id FROM turns WHERE status IN ('running', 'waiting_approval')"
+        ).fetchall()]
+        for tid in ids:
+            conn.execute(
+                "UPDATE turns SET status = 'interrupted', approval = NULL, finished = ?, "
+                "error = COALESCE(error, 'Interrupted by restart'), rev = %s "
+                "WHERE id = ?" % _NEXT_REV,
+                (now, tid),
+            )
+        rows = [conn.execute("SELECT * FROM turns WHERE id = ?", (tid,)).fetchone() for tid in ids]
+    return [_turn_dict(r) for r in rows]
 
 
 def stop_turn(turn_id, db_path=None):
@@ -333,12 +386,12 @@ def stop_turn(turn_id, db_path=None):
             raise LookupError("no such turn")
         if row["status"] == "queued":
             conn.execute(
-                "UPDATE turns SET status = 'stopped', stop = 1, finished = ? WHERE id = ?",
+                "UPDATE turns SET status = 'stopped', stop = 1, finished = ?, rev = %s WHERE id = ?" % _NEXT_REV,
                 (now, turn_id),
             )
             conn.execute("UPDATE chats SET updated = ? WHERE id = ?", (now, row["chat_id"]))
         elif row["status"] in ("running", "waiting_approval"):
-            conn.execute("UPDATE turns SET stop = 1 WHERE id = ?", (turn_id,))
+            conn.execute("UPDATE turns SET stop = 1, rev = %s WHERE id = ?" % _NEXT_REV, (turn_id,))
         row = conn.execute("SELECT * FROM turns WHERE id = ?", (turn_id,)).fetchone()
     return _turn_dict(row)
 
@@ -360,7 +413,7 @@ def set_chat_session(chat_id, session_id, db_path=None):
 
 def set_turn_run(turn_id, run_id, db_path=None):
     with connect(db_path) as conn, _tx(conn):
-        conn.execute("UPDATE turns SET run_id = ? WHERE id = ?", (run_id, turn_id))
+        conn.execute("UPDATE turns SET run_id = ?, rev = %s WHERE id = ?" % _NEXT_REV, (run_id, turn_id))
 
 
 def set_turn_approval(turn_id, approval, db_path=None):
@@ -372,13 +425,13 @@ def set_turn_approval(turn_id, approval, db_path=None):
         if approval is not None:
             new_status = "waiting_approval" if row["status"] == "running" else row["status"]
             conn.execute(
-                "UPDATE turns SET approval = ?, status = ? WHERE id = ?",
+                "UPDATE turns SET approval = ?, status = ?, rev = %s WHERE id = ?" % _NEXT_REV,
                 (json.dumps(approval), new_status, turn_id),
             )
         else:
             new_status = "running" if row["status"] == "waiting_approval" else row["status"]
             conn.execute(
-                "UPDATE turns SET approval = NULL, status = ? WHERE id = ?",
+                "UPDATE turns SET approval = NULL, status = ?, rev = %s WHERE id = ?" % _NEXT_REV,
                 (new_status, turn_id),
             )
         conn.execute("UPDATE chats SET updated = ? WHERE id = ?", (now, row["chat_id"]))
@@ -393,7 +446,8 @@ def finish_turn(turn_id, status, answer=None, error=None, db_path=None):
         if row is None:
             raise LookupError("no such turn")
         conn.execute(
-            "UPDATE turns SET status = ?, answer = ?, error = ?, approval = NULL, finished = ? WHERE id = ?",
+            "UPDATE turns SET status = ?, answer = ?, error = ?, approval = NULL, finished = ?, rev = %s "
+            "WHERE id = ?" % _NEXT_REV,
             (status, answer, error, now, turn_id),
         )
         conn.execute("UPDATE chats SET updated = ? WHERE id = ?", (now, row["chat_id"]))

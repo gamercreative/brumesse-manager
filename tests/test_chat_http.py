@@ -212,6 +212,48 @@ class ChatHTTPTest(unittest.TestCase):
             c_disc2, _ = self.via_link("POST", "/api/chat/discard", {"id": cid})
             self.assertEqual(c_disc2, 200)
 
+    def test_thread_since_sends_only_what_changed(self):
+        with temp_config(self._cfg()), mock.patch.object(chat_worker, "wake_worker"):
+            cid = chat_store.create_chat("hermes", None, "")["id"]
+            first = chat_store.add_turn(cid, "one", "s1")
+            chat_store.add_turn(cid, "two", "s2")
+            chat_store.add_event(cid, first["id"], "text", "hello")
+
+            _, raw = self.via_link("GET", "/api/chat/thread?id=%s" % cid)
+            full = json.loads(raw)
+            self.assertEqual([t["prompt"] for t in full["turns"]], ["one", "two"])
+            self.assertEqual(full["rev"], max(t["rev"] for t in full["turns"]))
+
+            path = "/api/chat/thread?id=%s&after=%d&since=%d" % (cid, full["last"], full["rev"])
+            idle = json.loads(self.via_link("GET", path)[1])
+            self.assertEqual((idle["turns"], idle["events"], idle["more"]), ([], [], False))
+            self.assertEqual((idle["rev"], idle["last"]), (full["rev"], full["last"]))
+
+            chat_store.finish_turn(first["id"], "done", answer="x")
+            changed = json.loads(self.via_link("GET", path)[1])
+            self.assertEqual([(t["id"], t["status"]) for t in changed["turns"]], [(first["id"], "done")])
+            self.assertGreater(changed["rev"], full["rev"])
+
+            for bad in ("since=abc", "after=abc"):
+                self.assertEqual(self.via_link("GET", "/api/chat/thread?id=%s&%s" % (cid, bad))[0], 400, bad)
+
+    def test_thread_says_when_there_are_more_events(self):
+        with temp_config(self._cfg()):
+            cid = chat_store.create_chat("hermes", None, "")["id"]
+            turn = chat_store.add_turn(cid, "long", "m1")["id"]
+
+            def add(n):
+                with chat_store.connect() as conn, chat_store._tx(conn):
+                    conn.executemany("INSERT INTO events (chat_id, turn_id, kind, text, created) VALUES (?, ?, ?, ?, ?)",
+                                     [(cid, turn, "text", "x", 1.0)] * n)
+            add(chat_store.MAX_EVENTS_PAGE)
+            page = json.loads(self.local_req("GET", "/api/chat/thread?id=" + cid)[1])
+            self.assertEqual((len(page["events"]), page["more"]), (chat_store.MAX_EVENTS_PAGE, False))
+            add(1)
+            page = json.loads(self.local_req("GET", "/api/chat/thread?id=" + cid)[1])
+            self.assertEqual((len(page["events"]), page["more"]), (chat_store.MAX_EVENTS_PAGE, True))
+            rest = json.loads(self.local_req("GET", "/api/chat/thread?id=%s&after=%d" % (cid, page["last"]))[1])
+            self.assertEqual((len(rest["events"]), rest["more"]), (1, False))
     def test_saving_settings_keeps_a_save_that_lands_in_between(self):
         with temp_config(self._cfg(enabled=False)), mock.patch.object(remote, "sync_runner"):
             with save_in_between(server, context=4096):
