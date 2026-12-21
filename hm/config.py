@@ -47,7 +47,7 @@ DEFAULTS = {
     # linking machines: this one answers a configurator (the Air) on runner_bind:runner_port when enabled
     "runner_enabled": False,
     "runner_port": 8766,
-    "runner_bind": "",  # an address, or "tailscale"; empty: the platform's default (see remote.py)
+    "runner_bind": "",  # an address, "lan" or "tailscale"; empty: the platform's default (see remote.py)
     # chat
     "chat_enabled": False,
     "chat_remote": False,

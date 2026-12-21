@@ -95,10 +95,12 @@ can't use (Fans on Linux) aren't there. A machine running Brumesse before 2.5 ge
 pages. Update every machine to the same version when you can.
 
 Where the runner listens is **Listen on** on the Devices page (`runner_bind` in `config.json`): an
-address, or `tailscale` for this machine's Tailscale address. Left empty it means `0.0.0.0` (every
-network) on a Mac, as before, and `tailscale` on Linux, so a Linux box never answers the LAN unless
-you ask it to. If Tailscale isn't up yet, the runner waits and tries again every 15 seconds; it
-never falls back to listening everywhere. `manager.py runner` shows what it's doing.
+address, `tailscale` for this machine's Tailscale address, or `lan` for its address on your local
+network. Left empty it means `0.0.0.0` (every network) on a Mac, as before, and `tailscale` on
+Linux, so a Linux box never answers the LAN unless you ask it to. Without Tailscale, set `lan`. If
+the machine has no such address yet, the runner waits and tries again every 15 seconds; it also
+follows the address when it changes, and never falls back to listening everywhere.
+`manager.py runner` shows what it's doing.
 
 What the Air may do on a linked machine (the Devices page lists every action):
 

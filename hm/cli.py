@@ -117,7 +117,7 @@ def pair_cmd(argv):
     if bind in ("0.0.0.0", "::"):
         hosts = [(a["host"], a["kind"]) for a in system.addresses()]
     elif host:
-        hosts = [(host, "Tailscale" if bind == "tailscale" else "runner_bind")]
+        hosts = [(host, {"tailscale": "Tailscale", "lan": "Wi-Fi / LAN"}.get(bind, "runner_bind"))]
     else:
         hosts = []
     print("To control %s from a Mac: open Brumesse there, Devices, Control another machine, and enter" % machine_name())

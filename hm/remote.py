@@ -7,10 +7,11 @@ actions (start/stop/restart llama.cpp and Ollama, presets, loading and pulling m
 benchmarks). System actions (passwords, the GPU limit, stay awake, Hermes config, deleting
 models, killing processes, login items) only work on the machine itself.
 
-runner_bind is an address, or "tailscale" for this machine's Tailscale address. Empty means the
-platform's default: 0.0.0.0 on a Mac (as before 2.4), tailscale on Linux, where the runner should
-never answer the LAN unless asked to. If Tailscale isn't up yet the runner stays off and the
-server retries; it never falls back to 0.0.0.0.
+runner_bind is an address, "tailscale" for this machine's Tailscale address, or "lan" for its
+address on the local network. Empty means the platform's default: 0.0.0.0 on a Mac (as before
+2.4), tailscale on Linux, where the runner should never answer the LAN unless asked to. While
+there is no such address yet the runner stays off and the server retries, and it follows an
+address that changes; it never falls back to 0.0.0.0.
 
 A configurator stores the runner's address and key, and its window talks to the runner through
 its own manager (/api/link/<id>/...), so the key never reaches the web page.
@@ -140,6 +141,9 @@ def bind_host(s):
     if bind == "tailscale":
         ip = P.tailscale_ip()
         return (ip, None) if ip else (None, "waiting for Tailscale (no address from `tailscale ip -4`)")
+    if bind == "lan":
+        ip = P.lan_ip()
+        return (ip, None) if ip else (None, "waiting for a network address")
     return bind, None
 
 
@@ -191,7 +195,7 @@ _SYNC_LOCK = threading.Lock()
 def sync_runner(handler_cls, s):
     """Make the listener match the settings. Called at startup, after saving settings, and every
     few seconds by the server: that picks up `manager.py runner on|off` from another process and
-    retries while Tailscale is down."""
+    retries while there is no address yet."""
     with _SYNC_LOCK:
         if not s.get("runner_enabled"):
             if _RUNNER["server"]:
@@ -201,8 +205,9 @@ def sync_runner(handler_cls, s):
         port, bind = int(s.get("runner_port") or 8766), runner_bind(s)
         host, why = bind_host(s)
         if host is None:
-            # Tailscale went away after we bound to its address: keep that socket (Tailscale keeps
-            # the address). Any other listener (say 0.0.0.0 before the setting changed) closes.
+            # The network went away after we bound to its address: keep that socket, it works again
+            # when the address comes back. Any other listener (say 0.0.0.0 before the setting
+            # changed) closes.
             if _RUNNER["server"] and (_RUNNER["bind"], _RUNNER["port"]) == (bind, port):
                 return
             if _RUNNER["server"]:
