@@ -1,8 +1,12 @@
 """Unit tests for hm.chat_worker (FIFO execution, stop, crash isolation, flock, approvals)."""
+import contextlib
+import io
 import os
 import tempfile
+import threading
 import time
 import unittest
+from unittest import mock
 
 import tests  # noqa: F401  (a temporary HOME, before hm is imported)
 from hm import chat_agents, chat_store, chat_worker
@@ -14,6 +18,29 @@ class _CrashingAgent(chat_agents.Agent):
 
     def run(self, ctx):
         raise RuntimeError("agent exploded")
+
+
+class _GateAgent(chat_agents.Agent):
+    """Each run waits until the test opens the gate."""
+    name = "gate"
+    label = "Gate"
+
+    def __init__(self):
+        self.gate, self.started, self.order = threading.Event(), threading.Event(), []
+
+    def recover(self, turn):
+        self.order.append(("recover", turn["id"]))
+
+    def run(self, ctx):
+        self.order.append(("run", ctx.turn["id"]))
+        self.started.set()
+        self.gate.wait(10)
+        return chat_agents.Result(True, answer="ok")
+
+
+class _FailingRecoverGateAgent(_GateAgent):
+    def recover(self, turn):
+        raise RuntimeError("gateway gone")
 
 
 def _wait_until(pred, timeout=5.0):
@@ -48,6 +75,17 @@ class ChatWorkerTest(unittest.TestCase):
         )
         self.workers.append(w)
         return w, w.start()
+
+    def _make_worker(self, agents_map=None):
+        w = chat_worker.Worker(
+            db_path=self.db,
+            lock_path=self.lock,
+            settings_fn=lambda: {"chat_enabled": True},
+            agents_map=agents_map,
+            poll_interval=0.05,
+        )
+        self.workers.append(w)
+        return w
 
     def test_echo_fifo_and_session(self):
         w, ok = self._start_worker()
@@ -131,6 +169,146 @@ class ChatWorkerTest(unittest.TestCase):
             lambda tr: tr if tr["status"] == "failed" else None
         )(chat_store.get_turn(t_deny["id"], db_path=self.db)))
         self.assertEqual(failed["error"], "denied")
+
+    def test_stop_during_a_run_keeps_the_lock_and_takes_no_new_turn(self):
+        agent = _GateAgent()
+        self.addCleanup(agent.gate.set)
+        agents = {"gate": agent}
+        w, ok = self._start_worker(agents_map=agents)
+        self.assertTrue(ok)
+        c1 = chat_store.create_chat("gate", None, "edit", db_path=self.db)
+        c2 = chat_store.create_chat("gate", None, "edit", db_path=self.db)
+        t1 = chat_store.add_turn(c1["id"], "one", "k1", db_path=self.db)
+        t2 = chat_store.add_turn(c2["id"], "two", "k2", db_path=self.db)
+        w.wake()
+        _wait_until(agent.started.is_set)
+
+        self.assertFalse(w.stop(timeout=0.1))
+        second, ok2 = self._start_worker(agents_map=agents)
+        self.assertFalse(ok2)
+
+        agent.gate.set()
+        _wait_until(lambda: chat_store.get_turn(t1["id"], db_path=self.db)["status"] == "done")
+        time.sleep(0.3)
+        self.assertEqual(chat_store.get_turn(t2["id"], db_path=self.db)["status"], "queued")
+
+        _wait_until(second.start)
+        _wait_until(lambda: chat_store.get_turn(t2["id"], db_path=self.db)["status"] == "done")
+        self.assertEqual(chat_store.get_turn(t2["id"], db_path=self.db)["status"], "done")
+
+    def test_start_cancels_a_stop_that_is_still_draining(self):
+        agent = _GateAgent()
+        self.addCleanup(agent.gate.set)
+        w, ok = self._start_worker(agents_map={"gate": agent})
+        self.assertTrue(ok)
+        c1 = chat_store.create_chat("gate", None, "edit", db_path=self.db)
+        c2 = chat_store.create_chat("gate", None, "edit", db_path=self.db)
+        t1 = chat_store.add_turn(c1["id"], "one", "k1", db_path=self.db)
+        t2 = chat_store.add_turn(c2["id"], "two", "k2", db_path=self.db)
+        w.wake()
+        _wait_until(agent.started.is_set)
+
+        w.stop(timeout=0)
+        self.assertTrue(w.start())
+        time.sleep(0.3)
+        self.assertEqual(chat_store.get_turn(t2["id"], db_path=self.db)["status"], "queued")
+
+        agent.gate.set()
+        _wait_until(lambda: chat_store.get_turn(t2["id"], db_path=self.db)["status"] == "done")
+        self.assertEqual(chat_store.get_turn(t1["id"], db_path=self.db)["status"], "done")
+        self.assertEqual(agent.order, [("run", t1["id"]), ("run", t2["id"])])
+
+    def test_stopping_and_starting_quickly_never_loses_the_worker(self):
+        agent = _GateAgent()
+        self.addCleanup(agent.gate.set)
+        w, ok = self._start_worker(agents_map={"gate": agent})
+        self.assertTrue(ok)
+        for _ in range(50):
+            w.stop(timeout=0)
+            self.assertTrue(w.start())
+
+        agent.gate.set()
+        c = chat_store.create_chat("gate", None, "edit", db_path=self.db)
+        t = chat_store.add_turn(c["id"], "after churn", "k1", db_path=self.db)
+        w.wake()
+        _wait_until(lambda: chat_store.get_turn(t["id"], db_path=self.db)["status"] == "done")
+        self.assertEqual(chat_store.get_turn(t["id"], db_path=self.db)["status"], "done")
+
+    def test_recover_runs_before_the_first_claim(self):
+        agent = _GateAgent()
+        self.addCleanup(agent.gate.set)
+        agents = {"gate": agent}
+        c1 = chat_store.create_chat("gate", None, "edit", db_path=self.db)
+        c2 = chat_store.create_chat("gate", None, "edit", db_path=self.db)
+        a = chat_store.add_turn(c1["id"], "A", "k1", db_path=self.db)
+        chat_store.claim_next_turn(db_path=self.db)
+        b = chat_store.add_turn(c2["id"], "B", "k2", db_path=self.db)
+        agent.gate.set()
+        w = self._make_worker(agents_map=agents)
+        self.assertTrue(w.start())
+        w.wake()
+
+        _wait_until(lambda: chat_store.get_turn(b["id"], db_path=self.db)["status"] == "done")
+        self.assertEqual(chat_store.get_turn(b["id"], db_path=self.db)["status"], "done")
+        self.assertEqual(chat_store.get_turn(a["id"], db_path=self.db)["status"], "interrupted")
+        self.assertEqual(agent.order, [("recover", a["id"]), ("run", b["id"])])
+
+    def test_a_failing_recover_does_not_stop_the_queue(self):
+        agent = _FailingRecoverGateAgent()
+        self.addCleanup(agent.gate.set)
+        agents = {"gate": agent}
+        c1 = chat_store.create_chat("gate", None, "edit", db_path=self.db)
+        c2 = chat_store.create_chat("gate", None, "edit", db_path=self.db)
+        chat_store.add_turn(c1["id"], "A", "k1", db_path=self.db)
+        chat_store.claim_next_turn(db_path=self.db)
+        b = chat_store.add_turn(c2["id"], "B", "k2", db_path=self.db)
+        agent.gate.set()
+        w = self._make_worker(agents_map=agents)
+        self.assertTrue(w.start())
+        w.wake()
+
+        _wait_until(lambda: chat_store.get_turn(b["id"], db_path=self.db)["status"] == "done")
+        self.assertEqual(chat_store.get_turn(b["id"], db_path=self.db)["status"], "done")
+
+    def test_a_held_lock_is_logged_once(self):
+        w1, ok1 = self._start_worker()
+        self.assertTrue(ok1)
+        second = self._make_worker()
+        message = "chat worker not started"
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            for _ in range(3):
+                self.assertFalse(second.start())
+            self.assertEqual(buf.getvalue().count(message), 1)
+
+            w1.stop()
+            self.assertTrue(second.start())
+            second.stop()
+            self.assertTrue(w1.start())
+            self.assertFalse(second.start())
+            self.assertEqual(buf.getvalue().count(message), 2)
+
+    def test_stopped_asks_the_database_at_most_every_half_second(self):
+        ctx = chat_worker.TurnContext({}, {"id": "c"}, {"id": "t"}, db_path=self.db)
+        with mock.patch.object(chat_store, "is_turn_stopped", return_value=False) as fake:
+            for _ in range(50):
+                self.assertFalse(ctx.stopped())
+            self.assertEqual(fake.call_count, 1)
+
+            time.sleep(0.55)
+            for _ in range(50):
+                self.assertFalse(ctx.stopped())
+            self.assertEqual(fake.call_count, 2)
+
+            fake.return_value = True
+            time.sleep(0.55)
+            self.assertTrue(ctx.stopped())
+            self.assertEqual(fake.call_count, 3)
+
+            fake.return_value = False
+            time.sleep(0.55)
+            self.assertTrue(ctx.stopped())
+            self.assertEqual(fake.call_count, 3)
 
 
 if __name__ == "__main__":

@@ -31,16 +31,16 @@ modules.load_all()  # drop-in modules/ packages register their cards, actions an
 registry.page("logs", "Logs", "logs", 90, custom=True)
 
 
-def _sync_chat_page(s=None):
-    """The Chat page exists only while chat_enabled is on."""
-    s = s or settings()
+def _sync_chat(s):
+    """The Chat page and the queue exist only while chat_enabled is on. Called at startup, after
+    saving settings and every few seconds, so `manager.py chat on` in a terminal works too."""
     if s.get("chat_enabled"):
         registry.page("chat", "Chat", "chat", 15, custom=True)
+        chat_worker.start_worker()
     else:
         registry.PAGES.pop("chat", None)
+        chat_worker.stop_worker(timeout=0)  # a turn that is running finishes, no new one starts
 
-
-_sync_chat_page()
 
 TOKEN = secrets.token_urlsafe(24)
 ALLOWED_HOSTS = set()
@@ -130,7 +130,7 @@ def r_logs(req):
 
 @route("GET", "/api/manifest", remote_ok=True)
 def r_manifest(req):
-    _sync_chat_page()
+    _sync_chat(settings())  # so that reloading the window right after `manager.py chat on` shows the page
     return registry.manifest(req.remote, machine_name(), VERSION)
 
 
@@ -234,9 +234,7 @@ def r_settings(req):
         new["llama_presets"], new["llama_preset"] = cur.get("llama_presets"), cur.get("llama_preset")
         s = save_settings(new)
     remote.sync_runner(RunnerHandler, s)
-    _sync_chat_page(s)
-    if s.get("chat_enabled"):
-        chat_worker.start_worker()
+    _sync_chat(s)
     return {"settings": s}
 
 
@@ -699,11 +697,8 @@ def _keep_runner_in_sync():
     while True:
         time.sleep(RUNNER_SYNC_EVERY)
         try:
-            s = settings()
-            remote.sync_runner(RunnerHandler, s)
-            _sync_chat_page(s)
-            if s.get("chat_enabled"):
-                chat_worker.start_worker()  # `manager.py chat on` from a terminal takes effect here
+            remote.sync_runner(RunnerHandler, settings())
+            _sync_chat(settings())  # read again: finding an address above can take seconds
         except Exception as e:  # a bad setting must not stop the loop; say what failed
             print("Brumesse: runner sync failed: %s" % e, file=sys.stderr, flush=True)
 
@@ -715,9 +710,8 @@ def serve(port, open_browser=False, background=True):
     print("Brumesse %s on %s" % (VERSION, url), flush=True)
     s = settings()
     remote.sync_runner(RunnerHandler, s)
+    _sync_chat(s)
     threading.Thread(target=_keep_runner_in_sync, daemon=True).start()
-    if s.get("chat_enabled"):
-        chat_worker.start_worker()
     if background:
         lifecycle.start_background()
     if open_browser:

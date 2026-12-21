@@ -3,8 +3,10 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -254,6 +256,54 @@ class ChatHTTPTest(unittest.TestCase):
             self.assertEqual((len(page["events"]), page["more"]), (chat_store.MAX_EVENTS_PAGE, True))
             rest = json.loads(self.local_req("GET", "/api/chat/thread?id=%s&after=%d" % (cid, page["last"]))[1])
             self.assertEqual((len(rest["events"]), rest["more"]), (1, False))
+
+    def test_turning_chat_off_stops_the_queue(self):
+        self.addCleanup(registry.PAGES.pop, "chat", None)
+        self.addCleanup(chat_worker.stop_worker)
+
+        def status_of(turn):
+            return chat_store.get_turn(turn["id"])["status"]
+
+        def wait_done(turn):
+            deadline = time.time() + 5
+            while status_of(turn) != "done":
+                self.assertLess(time.time(), deadline, "still " + status_of(turn))
+                time.sleep(0.02)
+
+        def switch(on):
+            code, _ = self.local_req("POST", "/api/settings", {"settings": {"chat_enabled": on}})
+            self.assertEqual(code, 200)
+
+        with temp_config(self._cfg(enabled=False)):
+            cid = chat_store.create_chat("echo", None, "edit")["id"]
+            switch(True)
+            self.assertIn("chat", registry.PAGES)
+            wait_done(chat_store.add_turn(cid, "while on", "q1"))
+
+            switch(False)
+            self.assertNotIn("chat", registry.PAGES)
+            waiting = chat_store.add_turn(cid, "while off", "q2")
+            time.sleep(1.5)  # the worker looks at the queue every second
+            self.assertEqual(status_of(waiting), "queued")
+
+            switch(True)
+            wait_done(waiting)
+
+    def test_chat_turned_on_in_a_terminal_shows_after_a_reload(self):
+        self.addCleanup(registry.PAGES.pop, "chat", None)
+        self.addCleanup(chat_worker.stop_worker)
+
+        def pages():
+            return [p["id"] for p in json.loads(self.local_req("GET", "/api/manifest")[1])["pages"]]
+        with temp_config({"defaults": {}, "machines": {}}):
+            self.assertNotIn("chat", pages())  # off is the default
+            with redirect_stdout(io.StringIO()):
+                cli.chat_cmd(["chat", "on"])
+            self.assertIn("chat", pages())
+            with redirect_stdout(io.StringIO()):
+                cli.chat_cmd(["chat", "off"])
+            self.assertNotIn("chat", pages())
+
     def test_saving_settings_keeps_a_save_that_lands_in_between(self):
         with temp_config(self._cfg(enabled=False)), mock.patch.object(remote, "sync_runner"):
             with save_in_between(server, context=4096):
@@ -311,6 +361,20 @@ class ChatHTTPTest(unittest.TestCase):
 
             rc, _, _ = run_cli("repo", "remove", "myrepo")
             self.assertEqual(rc, 0)
+
+
+class ImportTest(unittest.TestCase):
+    def test_importing_the_server_uses_no_settings(self):
+        """An import that saves settings wrote a config file into every HOME it ran in."""
+        code = ("import hm.config as c\n"
+                "def used(*a, **k): raise AssertionError('settings were used at import')\n"
+                "c.load_config = c.write_json = used\n"
+                "import hm.server\n")
+        with tempfile.TemporaryDirectory() as home:
+            p = subprocess.run([sys.executable, "-B", "-c", code], env=dict(os.environ, HOME=home), capture_output=True, text=True,
+                               cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertEqual([f for _, _, files in os.walk(home) for f in files], [])
 
 
 if __name__ == "__main__":
