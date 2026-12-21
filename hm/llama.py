@@ -13,7 +13,7 @@ import time
 import urllib.error
 
 from . import paths
-from .config import machine_name, save_settings, settings
+from .config import machine_name, save_settings, settings, settings_lock, update_settings
 from .platform import P
 from .registry import ARG_RULES, action, component, page
 from .util import get_json, read_json, tail, write_json
@@ -237,32 +237,34 @@ def save_preset(name, values, old_name=None, make_active=False, remote=False):
     if not ARG_RULES["preset"].match(name or ""):
         raise RuntimeError("Preset names use letters, numbers, spaces and . _ - ( ) : (max 60).")
     p = clean_preset(values)
-    s = settings()
-    ps = dict(s.get("llama_presets") or {})
-    if remote:
-        old = ps.get(old_name or name)
-        check_remote_preset(s, p, dict(PRESET_DEFAULTS, **old) if old else None)
-    active = s.get("llama_preset") or ""
-    if old_name and old_name != name:
-        if name in ps:
-            raise RuntimeError("A preset called %s already exists." % name)
-        ps.pop(old_name, None)
-        if active == old_name:
+    with settings_lock():
+        s = settings()
+        ps = dict(s.get("llama_presets") or {})
+        if remote:
+            old = ps.get(old_name or name)
+            check_remote_preset(s, p, dict(PRESET_DEFAULTS, **old) if old else None)
+        active = s.get("llama_preset") or ""
+        if old_name and old_name != name:
+            if name in ps:
+                raise RuntimeError("A preset called %s already exists." % name)
+            ps.pop(old_name, None)
+            if active == old_name:
+                active = name
+        ps[name] = {k: v for k, v in p.items() if PRESET_DEFAULTS[k] != v}
+        if make_active or active not in ps:
             active = name
-    ps[name] = {k: v for k, v in p.items() if PRESET_DEFAULTS[k] != v}
-    if make_active or active not in ps:
-        active = name
-    return save_settings(dict(s, llama_presets=ps, llama_preset=active))
+        return save_settings(dict(s, llama_presets=ps, llama_preset=active))
 
 
 def delete_preset(name):
-    s = settings()
-    ps = dict(s.get("llama_presets") or {})
-    ps.pop(name, None)
-    active = s.get("llama_preset") or ""
-    if active not in ps:
-        active = next(iter(ps), "")
-    return save_settings(dict(s, llama_presets=ps, llama_preset=active))
+    with settings_lock():
+        s = settings()
+        ps = dict(s.get("llama_presets") or {})
+        ps.pop(name, None)
+        active = s.get("llama_preset") or ""
+        if active not in ps:
+            active = next(iter(ps), "")
+        return save_settings(dict(s, llama_presets=ps, llama_preset=active))
 
 
 # ---------------------------------------------------------------- the running server
@@ -505,7 +507,7 @@ def use(log, name):
     if name not in (s.get("llama_presets") or {}):
         raise RuntimeError("No preset called %s" % name)
     if s.get("llama_preset") != name:
-        save_settings(dict(s, llama_preset=name))
+        update_settings(llama_preset=name)
         log("Default preset: %s" % name)
     start(log, restart=True, name=name)
 

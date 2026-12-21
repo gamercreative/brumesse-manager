@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import (bench, chat_agents, chat_store, chat_worker, clients, fans, hermes, lifecycle, library, llama,  # noqa: F401
                modules, ollama, overview, paths, registry, remote, settings_form, system)
 from . import VERSION
-from .config import machine_name, save_settings, settings
+from .config import machine_name, save_settings, settings, settings_lock
 from .jobs import JOB
 from .platform import P
 from .status import status
@@ -223,12 +223,16 @@ def r_do(req):
 
 @route("POST", "/api/settings")
 def r_settings(req):
-    cur = settings()
-    new = dict(cur)
-    new.update(req.body.get("settings") or {})
-    # presets have their own endpoints; never let a stale form overwrite them
-    new["llama_presets"], new["llama_preset"] = cur.get("llama_presets"), cur.get("llama_preset")
-    s = save_settings(new)
+    changes = req.body.get("settings") or {}
+    if not isinstance(changes, dict):
+        return 400, {"error": "settings must be an object"}
+    with settings_lock():
+        cur = settings()
+        new = dict(cur)
+        new.update(changes)
+        # presets have their own endpoints; never let a stale form overwrite them
+        new["llama_presets"], new["llama_preset"] = cur.get("llama_presets"), cur.get("llama_preset")
+        s = save_settings(new)
     remote.sync_runner(RunnerHandler, s)
     _sync_chat_page(s)
     if s.get("chat_enabled"):

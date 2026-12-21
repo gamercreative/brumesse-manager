@@ -13,8 +13,8 @@ from http.server import ThreadingHTTPServer
 from unittest import mock
 
 import tests  # noqa: F401  (a temporary HOME, before hm is imported)
-from hm import chat_store, chat_worker, cli, paths, remote, server
-from tests.fakes import temp_config
+from hm import chat_store, chat_worker, cli, config, paths, registry, remote, server
+from tests.fakes import save_in_between, temp_config
 
 KEY = "chat-http-test-key"
 SECRET_REPO_PATH = "/super/secret/local/repo/path"
@@ -199,6 +199,14 @@ class ChatHTTPTest(unittest.TestCase):
             self.assertEqual(c_stop, 200)
             c_disc2, _ = self.via_link("POST", "/api/chat/discard", {"id": cid})
             self.assertEqual(c_disc2, 200)
+
+    def test_saving_settings_keeps_a_save_that_lands_in_between(self):
+        with temp_config(self._cfg(enabled=False)), mock.patch.object(remote, "sync_runner"):
+            with save_in_between(server, context=4096):
+                code, _ = self.local_req("POST", "/api/settings", {"settings": {"num_parallel": 3}})
+            self.assertEqual(code, 200)
+            s = config.settings()
+            self.assertEqual((s["context"], s["num_parallel"]), (4096, 3))
 
     def test_cli_chat_commands(self):
         repo_dir = os.path.join(self.tmp.name, "real_git_repo")

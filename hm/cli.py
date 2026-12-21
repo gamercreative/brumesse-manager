@@ -2,7 +2,7 @@
 import sys
 
 from . import chat_agents, chat_store, jobs, llama, processes, registry, server  # noqa: F401  (server registers everything)
-from .config import save_settings, settings, update_settings
+from .config import settings, settings_lock, update_settings
 from .status import status
 from .util import run as run_cmd
 
@@ -81,10 +81,9 @@ def _listening(host, port):
 
 def runner_cmd(argv):
     from . import remote
-    from .config import save_settings
     s = settings()
     if len(argv) == 2 and argv[1] in ("on", "off"):
-        s = save_settings(dict(s, runner_enabled=argv[1] == "on"))
+        s = update_settings(runner_enabled=argv[1] == "on")
         if s["runner_enabled"]:
             remote.runner_key()  # make one now, so `pair` can show it
         print("Runner %s. A running Brumesse follows within %d seconds." % (argv[1], server.RUNNER_SYNC_EVERY))
@@ -172,10 +171,10 @@ def _chat_repo_add(args):
     if code != 0:
         print("Not a Git repository (%s): %s" % (full_path, out or "git rev-parse failed"), file=sys.stderr)
         return 1
-    s = settings()
-    repos = dict(s.get("chat_repos") or {})
-    repos[name] = {"path": full_path, "base": base, "check": check_cmd}
-    save_settings(dict(s, chat_repos=repos))
+    with settings_lock():
+        repos = dict(settings().get("chat_repos") or {})
+        repos[name] = {"path": full_path, "base": base, "check": check_cmd}
+        update_settings(chat_repos=repos)
     print("Repo %s added (%s, base %s)." % (name, full_path, base))
     if check_cmd:
         print("Check command allowed to run: %r" % check_cmd)
@@ -254,13 +253,13 @@ def chat_cmd(argv):
     if sub == "repo" and len(args) >= 2 and args[1] == "add":
         return _chat_repo_add(args[2:])
     if sub == "repo" and len(args) == 3 and args[1] == "remove":
-        s = settings()
-        repos = dict(s.get("chat_repos") or {})
-        if args[2] not in repos:
-            print("Unknown repo: %s" % args[2], file=sys.stderr)
-            return 1
-        repos.pop(args[2])
-        save_settings(dict(s, chat_repos=repos))
+        with settings_lock():
+            repos = dict(settings().get("chat_repos") or {})
+            if args[2] not in repos:
+                print("Unknown repo: %s" % args[2], file=sys.stderr)
+                return 1
+            repos.pop(args[2])
+            update_settings(chat_repos=repos)
         print("Repo %s removed." % args[2])
         return 0
     if sub == "list":
