@@ -120,7 +120,10 @@ def r_library(req):
 @route("GET", "/api/logs", remote_ok=True)
 def r_logs(req):
     name = req.q("name", "llama")
-    lines = min(int(req.q("lines", "300")), 2000)
+    try:
+        lines = max(1, min(int(req.q("lines", "300")), 2000))
+    except ValueError:
+        return 400, {"error": "lines must be a number"}
     if name not in paths.LOGS:
         return 404, {"error": "unknown log"}
     if req.remote and name not in paths.REMOTE_LOGS:
@@ -597,8 +600,10 @@ class _Base(BaseHTTPRequestHandler):
             return self.send(403, {"error": "That can only be done on the machine itself."})
         try:
             body = self.body_json(self.read_body() if raw is None else raw) if method == "POST" else {}
-        except ValueError:
+        except (ValueError, RecursionError):  # RecursionError: thousands of nested brackets
             return self.send(400, {"error": "bad json"})
+        if not isinstance(body, dict):
+            return self.send(400, {"error": "The request body must be a JSON object."})
         req = Request(method, url.path, urllib.parse.parse_qs(url.query), body, self.remote_call, client)
         try:
             res = fn(req)
@@ -660,8 +665,10 @@ class LocalHandler(_Base):
         m = re.match(r"^/api/link/([a-z0-9._-]+)(/api/.*)$", self.path)
         if not m:
             return self.send(404, {"error": "not found"})
-        n = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(n) if n else None
+        try:
+            body = self.read_body() or None
+        except ValueError as e:
+            return self.send(400, {"error": str(e)})
         code, data, ctype = remote.proxy(m.group(1), method, m.group(2), body)
         self.send(code, data, ctype)
 

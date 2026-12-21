@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -65,7 +66,9 @@ class ChatHTTPTest(unittest.TestCase):
                 os.unlink(p)
 
     def local_req(self, method, path, body=None):
-        data = json.dumps(body).encode() if body is not None else None
+        return self.local_req_raw(method, path, json.dumps(body).encode() if body is not None else None)
+
+    def local_req_raw(self, method, path, data):
         headers = {"X-Token": server.TOKEN}
         if data is not None:
             headers["Content-Type"] = "application/json"
@@ -311,6 +314,28 @@ class ChatHTTPTest(unittest.TestCase):
             self.assertEqual(code, 200)
             s = config.settings()
             self.assertEqual((s["context"], s["num_parallel"]), (4096, 3))
+
+    def test_bad_input_gets_a_400(self):
+        with temp_config(self._cfg()):
+            for body in ([1], "text", 5, None):
+                for path in ("/api/chat/new", "/api/form", "/api/settings"):
+                    data = json.dumps(body).encode()
+                    code, raw = self.local_req_raw("POST", path, data)
+                    self.assertEqual((code, json.loads(raw)["error"]),
+                                     (400, "The request body must be a JSON object."), (path, body))
+            code, _ = self.local_req("POST", "/api/settings", {"settings": [1]})
+            self.assertEqual(code, 400)
+            self.assertEqual(self.local_req_raw("POST", "/api/form", b"[" * 100000)[0], 400)
+            self.assertEqual(self.local_req("GET", "/api/logs?name=llama&lines=abc")[0], 400)
+            self.assertEqual(self.local_req("GET", "/api/logs?name=llama&lines=-5")[0], 200)
+
+    def test_bad_content_length_through_a_link_gets_a_400(self):
+        for length in ("abc", "-5", "99999999"):
+            with socket.create_connection(("127.0.0.1", self.local_port), timeout=5) as s:
+                s.sendall(("POST /api/link/self/api/hello HTTP/1.0\r\nHost: 127.0.0.1:%d\r\nX-Token: %s\r\n"
+                           "Content-Length: %s\r\n\r\n" % (self.local_port, server.TOKEN, length)).encode())
+                reply = s.recv(4096).decode()
+            self.assertIn(" 400 ", reply.split("\r\n")[0], length)
 
     def test_cli_chat_commands(self):
         repo_dir = os.path.join(self.tmp.name, "real_git_repo")
