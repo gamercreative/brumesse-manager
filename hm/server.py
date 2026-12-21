@@ -399,15 +399,9 @@ def r_chat(req):
         return err
     repos = [{"name": name, "base": (info or {}).get("base") or "main"}
              for name, info in sorted((s.get("chat_repos") or {}).items())]
-    agents = chat_agents.list_agents(s)
-    if chat_agents.echo_enabled():  # test-only agent, for checking the window by hand
-        a = chat_agents.get_agent("echo")
-        agents = agents + [{"name": a.name, "label": a.label, "needs_repo": a.needs_repo,
-                            "available": True, "reason": ""}]
     return {
-        "agents": agents,
+        "agents": chat_agents.list_agents(s),
         "repos": repos,
-        "modes": chat_agents.list_modes(s),
         "chats": chat_store.list_chats(),
         "queue": chat_store.queue_snapshot(),
     }

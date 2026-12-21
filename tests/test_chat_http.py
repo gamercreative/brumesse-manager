@@ -168,12 +168,24 @@ class ChatHTTPTest(unittest.TestCase):
                 self.assertEqual(code, 400, payload)
 
         with temp_config(self._cfg(enabled=True, remote_on=True, allow_full=True)):
-            code, _ = self.local_req("POST", "/api/chat/new", {"agent": "hermes", "mode": "full"})
+            code, _ = self.local_req("POST", "/api/chat/new", {"agent": "qwen", "repo": "demo", "mode": "full"})
             self.assertEqual(code, 200)
+
+    def test_hermes_has_no_modes(self):
+        with temp_config(self._cfg(enabled=True, remote_on=True, allow_full=True)):
+            for mode in ("ask", "edit", "full"):
+                code, raw = self.local_req("POST", "/api/chat/new", {"agent": "hermes", "mode": mode})
+                self.assertEqual((code, json.loads(raw)["error"]), (400, "Hermes has no modes."))
+            code, raw = self.local_req("POST", "/api/chat/new", {"agent": "hermes"})
+            self.assertEqual(code, 200)
+            self.assertEqual(chat_store.get_chat(json.loads(raw)["id"])["mode"], "")
+            agents = {a["name"]: a for a in json.loads(self.local_req("GET", "/api/chat")[1])["agents"]}
+            self.assertEqual(agents["hermes"]["modes"], [])
+            self.assertEqual([m["id"] for m in agents["qwen"]["modes"]], ["ask", "edit", "full"])
 
     def test_send_idempotency_stop_and_discard(self):
         with temp_config(self._cfg(enabled=True, remote_on=True)), mock.patch.object(chat_worker, "wake_worker"):
-            code, raw = self.via_link("POST", "/api/chat/new", {"agent": "hermes", "mode": "edit"})
+            code, raw = self.via_link("POST", "/api/chat/new", {"agent": "hermes"})
             self.assertEqual(code, 200)
             cid = json.loads(raw)["id"]
 

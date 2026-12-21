@@ -644,6 +644,84 @@ class HermesLostContactTest(_HermesServerCase):
         self.assertEqual(chat_agents.HermesAgent(lost_timeout=1.5).lost_timeout, 1.5)
 
 
+class AgentRulesTest(unittest.TestCase):
+    def _list_with_stubs(self, s, echo=False):
+        env_patch = mock.patch.dict(os.environ)
+        env_patch.start()
+        try:
+            if echo:
+                os.environ["BRUMESSE_TEST_ECHO"] = "1"
+            else:
+                os.environ.pop("BRUMESSE_TEST_ECHO", None)
+            with mock.patch.object(chat_agents.HermesAgent, "available", return_value=(True, "")), \
+                    mock.patch.object(chat_agents.QwenAgent, "available", return_value=(True, "")):
+                return {a["name"]: a for a in chat_agents.list_agents(s)}
+        finally:
+            env_patch.stop()
+
+    def test_hermes_declares_no_modes(self):
+        self.assertEqual(chat_agents.HermesAgent.modes, ())
+
+    def test_qwen_declares_all_modes(self):
+        self.assertEqual(chat_agents.QwenAgent.modes, chat_agents.MODES)
+
+    def test_hermes_blank_mode_empty_string_is_stored_empty(self):
+        self.assertEqual(chat_agents.validate_new_chat({}, "hermes", None, ""), ("hermes", None, ""))
+
+    def test_hermes_blank_mode_none_is_stored_empty(self):
+        self.assertEqual(chat_agents.validate_new_chat({}, "hermes", None, None), ("hermes", None, ""))
+
+    def test_hermes_rejects_ask_mode(self):
+        with self.assertRaises(ValueError) as cm:
+            chat_agents.validate_new_chat({}, "hermes", None, "ask")
+        self.assertEqual(str(cm.exception), "Hermes has no modes.")
+
+    def test_hermes_rejects_edit_mode(self):
+        with self.assertRaises(ValueError) as cm:
+            chat_agents.validate_new_chat({}, "hermes", None, "edit")
+        self.assertEqual(str(cm.exception), "Hermes has no modes.")
+
+    def test_hermes_rejects_full_mode(self):
+        with self.assertRaises(ValueError) as cm:
+            chat_agents.validate_new_chat({}, "hermes", None, "full")
+        self.assertEqual(str(cm.exception), "Hermes has no modes.")
+
+    def test_list_agents_hermes_has_no_modes(self):
+        out = self._list_with_stubs({})
+        self.assertEqual(out["hermes"]["modes"], [])
+
+    def test_list_agents_qwen_modes_without_full(self):
+        out = self._list_with_stubs({})
+        self.assertEqual(out["qwen"]["modes"], [
+            {"id": "ask", "label": "Ask"},
+            {"id": "edit", "label": "Edit"},
+        ])
+
+    def test_list_agents_qwen_modes_with_full_when_allowed(self):
+        out = self._list_with_stubs({"chat_allow_full": True})
+        self.assertEqual(out["qwen"]["modes"], [
+            {"id": "ask", "label": "Ask"},
+            {"id": "edit", "label": "Edit"},
+            {"id": "full", "label": "Full"},
+        ])
+
+    def test_list_agents_hides_echo_without_test_env(self):
+        out = self._list_with_stubs({}, echo=False)
+        self.assertNotIn("echo", out)
+
+    def test_list_agents_lists_echo_with_test_env(self):
+        out = self._list_with_stubs({}, echo=True)
+        self.assertIn("echo", out)
+
+    def test_qwen_unavailable_until_built(self):
+        with mock.patch("shutil.which", return_value="/usr/bin/qwen"):
+            ok, msg = chat_agents.QwenAgent().available({"chat_repos": {"a": {}}})
+        self.assertEqual((ok, msg), (False, "Qwen Code chat isn't built yet."))
+
+    def test_base_agent_recover_returns_none(self):
+        self.assertIsNone(chat_agents.Agent().recover({}))
+
+
 class HermesRecoverTest(_HermesServerCase):
     def test_recover_sends_stop_for_the_run(self):
         agent = chat_agents.HermesAgent()

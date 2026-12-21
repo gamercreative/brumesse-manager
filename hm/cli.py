@@ -183,7 +183,7 @@ def _chat_repo_add(args):
 
 def _chat_send(args):
     s = settings()
-    agent, repo, mode = "", None, "edit"
+    agent, repo, mode = "", None, ""  # no mode: the agent's default
     parts = []
     i = 0
     while i < len(args):
@@ -273,7 +273,7 @@ def chat_cmd(argv):
         for c in chats:
             pos = " (#%d in queue)" % c["queue_pos"] if c.get("queue_pos") else ""
             print("%s  %-7s  %-12s  %-4s  %-16s  %s%s" % (
-                c["id"], c["agent"], c["repo"] or "-", c["mode"], c["status"] or "empty",
+                c["id"], c["agent"], c["repo"] or "-", c["mode"] or "-", c["status"] or "empty",
                 c["title"] or "(no messages)", pos,
             ))
         return 0
@@ -285,7 +285,7 @@ def chat_cmd(argv):
             print("No such chat: %s" % args[1], file=sys.stderr)
             return 1
         print("Chat %s   agent=%s   repo=%s   mode=%s   state=%s" % (
-            chat["id"], chat["agent"], chat["repo"] or "-", chat["mode"], chat["state"],
+            chat["id"], chat["agent"], chat["repo"] or "-", chat["mode"] or "-", chat["state"],
         ))
         for t in chat_store.list_turns(chat["id"]):
             print("\n[%s] turn %s: %s" % (t["status"], t["id"], t["prompt"]))

@@ -3,7 +3,6 @@ import http.client
 import json
 import os
 import queue
-import shutil
 import threading
 import time
 import urllib.error
@@ -31,6 +30,7 @@ class Agent(object):
     label = ""
     needs_repo = False
     hidden = False
+    modes = MODES  # what the user can choose from; () when the agent has nothing to choose
 
     def available(self, s):
         return True, ""
@@ -155,6 +155,7 @@ class HermesAgent(Agent):
     name = "hermes"
     label = "Hermes"
     needs_repo = False
+    modes = ()
 
     def __init__(self, capabilities_timeout=1.5, request_timeout=15.0,
                  stream_open_timeout=15.0, poll_interval=2.0, stop_timeout=30.0,
@@ -602,11 +603,7 @@ class QwenAgent(Agent):
     needs_repo = True
 
     def available(self, s):
-        if not shutil.which("qwen"):
-            return False, "qwen CLI not found on PATH."
-        if not (s.get("chat_repos") or {}):
-            return False, "No chat repositories configured."
-        return True, ""
+        return False, "Qwen Code chat isn't built yet."
 
     def run(self, ctx):
         return Result(False, error="Qwen Code chat runner is not implemented yet.")
@@ -690,20 +687,20 @@ def get_agent(name):
     return AGENTS.get(name)
 
 
+def allowed_modes(s, agent):
+    """The modes a new chat with this agent can use on this machine. Empty: nothing to choose."""
+    return [{"id": m, "label": MODE_LABELS[m]} for m in agent.modes if m != "full" or s.get("chat_allow_full")]
+
+
 def list_agents(s):
     out = []
     for a in AGENTS.values():
-        if a.hidden:
+        if a.hidden and not echo_enabled():
             continue
         ok, why = a.available(s)
         out.append({"name": a.name, "label": a.label, "needs_repo": a.needs_repo,
-                    "available": bool(ok), "reason": why})
+                    "available": bool(ok), "reason": why, "modes": allowed_modes(s, a)})
     return out
-
-
-def list_modes(s):
-    allow_full = bool(s.get("chat_allow_full"))
-    return [{"id": m, "label": MODE_LABELS[m], "allowed": (m != "full" or allow_full)} for m in MODES]
 
 
 def validate_new_chat(s, agent_name, repo_name, mode_name):
@@ -713,11 +710,16 @@ def validate_new_chat(s, agent_name, repo_name, mode_name):
     if agent is None or (agent.hidden and not echo_enabled()):
         raise ValueError("unknown agent")
 
-    mode_name = str(mode_name or "edit").strip()
-    if mode_name not in MODES:
-        raise ValueError("unknown mode")
-    if mode_name == "full" and not s.get("chat_allow_full"):
-        raise ValueError("Full mode is disabled on this machine.")
+    mode_name = str(mode_name or "").strip()
+    if not agent.modes:
+        if mode_name:
+            raise ValueError("%s has no modes." % agent.label)
+    else:
+        mode_name = mode_name or "edit"
+        if mode_name not in agent.modes:
+            raise ValueError("unknown mode")
+        if mode_name == "full" and not s.get("chat_allow_full"):
+            raise ValueError("Full mode is disabled on this machine.")
 
     repo_name = str(repo_name or "").strip() or None
     repos = s.get("chat_repos") or {}
