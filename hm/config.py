@@ -89,18 +89,29 @@ def settings_lock():
                 _HELD["fd"] = None
 
 
+_NOT_IN_GIT = set()  # (folder, machine) already looked up: settings are read every few seconds
+
+
 def _from_git():
-    """config.json as last committed, for a checkout where git deleted it when it was untracked."""
-    code, rev = run(["git", "-C", paths.PROJECT_DIR, "log", "-1", "--format=%H", "--", "config.json"], timeout=10)
-    if code != 0 or not rev:
+    """config.json as last committed, for a checkout where git deleted it when it was untracked.
+    Only when this machine is in it: anywhere else it would bring back someone else's settings."""
+    machine = machine_name()
+    if (paths.PROJECT_DIR, machine) in _NOT_IN_GIT:
         return None
-    for ref in (rev, rev + "^"):  # the last commit either changed the file or removed it
+    code, rev = run(["git", "-C", paths.PROJECT_DIR, "log", "-1", "--format=%H", "--", "config.json"], timeout=10)
+    if code == 124:
+        return None  # git timed out: ask again next time
+    for ref in (rev, rev + "^") if code == 0 and rev else ():  # the last commit changed the file or removed it
         code, text = run(["git", "-C", paths.PROJECT_DIR, "show", "%s:config.json" % ref], timeout=10)
         if code == 0:
             try:
-                return json.loads(text)
+                data = json.loads(text)
             except ValueError:
-                return None
+                break
+            if isinstance(data, dict) and machine in (data.get("machines") or {}):
+                return data
+            break
+    _NOT_IN_GIT.add((paths.PROJECT_DIR, machine))
     return None
 
 

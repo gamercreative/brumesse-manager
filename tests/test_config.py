@@ -38,6 +38,23 @@ print(lost, flush=True)
 """
 
 
+def _tracked_then_untracked_config():
+    """A repo whose history holds config.json: it was tracked, then untracked, so git removed it."""
+    repo = paths.PROJECT_DIR
+    os.makedirs(repo)
+
+    def git(*a):
+        subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                       check=True, capture_output=True)
+    git("init", "-q")
+    with open(paths.LEGACY_CONFIG_PATH, "w") as f:
+        json.dump(CFG, f)
+    git("add", "config.json")
+    git("commit", "-qm", "tracked")
+    git("rm", "-q", "config.json")
+    git("commit", "-qm", "untrack")
+
+
 class LayersTest(unittest.TestCase):
     def test_defaults_then_shared_then_this_machine(self):
         with temp_config(CFG):
@@ -119,6 +136,23 @@ class MigrateTest(unittest.TestCase):
             self.assertIsNone(config.migrate_config())
             self.assertFalse(os.path.exists(path))
 
+    def test_git_history_of_other_machines_is_ignored(self):
+        with temp_config(None, machine="someone-elses-box") as path:
+            _tracked_then_untracked_config()
+            self.assertIsNone(config.migrate_config())
+            self.assertEqual(config.settings(), config.DEFAULTS)
+            self.assertFalse(os.path.exists(path))
+
+    def test_nothing_in_git_is_remembered(self):
+        with temp_config(None, machine="someone-elses-box"):
+            _tracked_then_untracked_config()
+            with mock.patch.object(config, "run", wraps=config.run) as run:
+                config.settings()
+                calls = run.call_count
+                config.settings()
+                config.settings()
+                self.assertEqual(run.call_count, calls)
+                self.assertGreaterEqual(calls, 1)
 
 
 class LockTest(unittest.TestCase):
