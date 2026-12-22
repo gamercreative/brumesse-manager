@@ -51,3 +51,15 @@ Choices that had a real alternative, oldest first. Three lines each: what, why, 
 - What: before checking `ui/js`, the job feeds the check a broken module and fails if it is accepted.
 - Why: plain `node --check` accepts broken ES modules on some Node versions, so a green result meant nothing.
 - What else: pinning one Node version. That only hides it until the next update.
+
+## The window decides what is worth a notification (2.3, 2026-12-22)
+
+- What: the page compares the chat turns of two status answers and tells the Mac app, which only shows the result.
+- Why: the logic is tested in node, works for a linked machine too, and the Swift part stays a few lines.
+- What else: the app polls the server itself. It would need the token and its own copy of the machine switch.
+
+## The browser check runs in CI only (2.3, 2026-12-22)
+
+- What: `tests/smoke/window.mjs` opens every page of a real server, in Chromium on Linux and WebKit on macOS.
+- Why: it sees what the stand-in can't: layout, the content security policy and the clipboard.
+- What else: Playwright as a dependency of the repo. The app stays free of them.
