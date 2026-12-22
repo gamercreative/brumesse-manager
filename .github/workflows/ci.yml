@@ -9,12 +9,14 @@ permissions:
 
 jobs:
   linux:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.9", "3.14"]
+        include:
+          - { python: "3.9", os: ubuntu-24.04 }  # Ubuntu 26.04, the latest, has no ready-made Python 3.9
+          - { python: "3.14", os: ubuntu-latest }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
