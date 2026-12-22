@@ -50,7 +50,7 @@ function linksPanel() {
         <td><div class="btns"><button class="btn small primary" data-target="${esc(l.id)}">${icon("link")}Control</button>
           <button class="btn small" data-link-test="${esc(l.id)}">Test</button>
           <button class="btn small danger" data-unlink="${esc(l.id)}">Remove</button></div></td></tr>`).join("")}</tbody></table></div>` : ""}
-    <form class="fields" id="linkForm" onsubmit="return false">
+    <form class="fields" id="linkForm">
       <label class="field">Address of the other machine <input name="url" placeholder="100.x.y.z (Tailscale) or name.local" class="mono"></label>
       <label class="field">Its pairing key <input name="key" type="password" placeholder="from its Devices page"></label>
       <label class="field">Name (optional) <input name="name" placeholder="Pro"></label>

@@ -315,6 +315,36 @@ class ChatHTTPTest(unittest.TestCase):
             s = config.settings()
             self.assertEqual((s["context"], s["num_parallel"]), (4096, 3))
 
+    def test_every_response_has_its_headers(self):
+        """The window page runs only its own scripts, and no answer is taken for another type. A PUT is
+        answered by http.server itself, with a page of its own."""
+        policy = ("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; "
+                  "base-uri 'none'; frame-ancestors 'none'")
+        for url, method, path, html in ((self.local_url, "GET", "/", True), (self.local_url, "PUT", "/", True),
+                                        (self.local_url, "GET", "/ui/js/main.js", False),
+                                        (self.local_url, "GET", "/nope", False),
+                                        (self.runner_url, "GET", "/api/hello", False)):
+            with self.subTest(method=method, path=path):
+                req = urllib.request.Request(url + path, method=method)
+                try:
+                    with urllib.request.urlopen(req, timeout=5) as r:
+                        headers = r.headers
+                except urllib.error.HTTPError as e:
+                    headers = e.headers
+                    e.close()
+                self.assertEqual(headers.get_content_type() == "text/html", html)
+                self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+                self.assertEqual(headers["Content-Security-Policy"], policy if html else None)
+
+    def test_the_window_has_no_inline_handlers(self):
+        """The policy blocks them, so one would silently do nothing."""
+        ui = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui")
+        for folder, _, names in os.walk(ui):
+            for name in names:
+                if name.endswith((".html", ".js")):
+                    with self.subTest(file=name), open(os.path.join(folder, name), encoding="utf-8") as f:
+                        self.assertNotRegex(f.read(), r"\son[a-z]+=[\"']")
+
     def test_bad_input_gets_a_400(self):
         with temp_config(self._cfg()):
             for body in ([1], "text", 5, None):

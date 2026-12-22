@@ -15,3 +15,6 @@ class WindowShellTest(NodePageTest):
 
     def test_benchmark_waits_for_its_data(self):
         self.scenario("benchmark_waits_for_its_data")
+
+    def test_enter_in_a_form_submits_nothing(self):
+        self.scenario("enter_in_a_form_submits_nothing")

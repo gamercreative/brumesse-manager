@@ -38,6 +38,12 @@ const scenarios = {
     await openPage("bench");
     measure();  // the new answer isn't there yet: this threw
   },
+
+  async enter_in_a_form_submits_nothing() {
+    let stopped = false;
+    document.fire("submit", { preventDefault() { stopped = true; } });
+    assert.ok(stopped, "the form reloads the window, with its fields in the address");
+  },
 };
 
 const name = process.argv[3];

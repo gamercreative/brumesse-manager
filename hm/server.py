@@ -558,12 +558,27 @@ def r_chat_discard(req):
 
 # ---------------------------------------------------------------- HTTP plumbing
 
+# If a page ever put untrusted text into its HTML by mistake, the browser would still not run it.
+CSP = ("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; "
+       "base-uri 'none'; frame-ancestors 'none'")
+
+
 class _Base(BaseHTTPRequestHandler):
     server_version = "Brumesse/" + VERSION
     remote_call = False
 
     def log_message(self, *a):
         pass
+
+    # Here and not in send(): http.server answers some requests itself, a PUT for one, with its own page.
+    def send_header(self, name, value):
+        super().send_header(name, value)
+        if name == "Content-Type" and value.startswith("text/html"):
+            super().send_header("Content-Security-Policy", CSP)
+
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        super().end_headers()
 
     def send(self, code, body, ctype="application/json"):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()

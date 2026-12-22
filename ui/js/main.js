@@ -253,6 +253,10 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("#activityBar")) { activityOpen = !activityOpen; renderActivity(); }
 });
 
+// A form only groups fields, and its buttons do the work. Submitting one would reload the window and put
+// what was typed, such as a pairing key, into the address.
+document.addEventListener("submit", (e) => e.preventDefault());
+
 on("refresh", () => pollStatus());
 on("goto", (id) => showPage(id));
 
