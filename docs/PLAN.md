@@ -147,12 +147,14 @@ on the Node version. CI first proves that its check rejects one.
 - [x] **F15** `runner_bind = "lan"` is documented but looks up a host called "lan". Map it to `P.lan_ip()`,
   with "waiting for a network address" while there is none. The 15 s sync follows an address change.
   Tests: `test_runner_bind`: `test_lan_*`, `test_changing_bind_to_lan_closes_other_listeners`.
-- [ ] **F16** No Content-Security-Policy. HTML responses get `default-src 'self'; style-src 'self'
+- [x] **F16** No Content-Security-Policy. HTML responses get `default-src 'self'; style-src 'self'
   'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`.
   Every response gets `X-Content-Type-Options: nosniff`.
-  **On hold:** three forms use `onsubmit="return false"` (`panels/form.js`, `pages/devices.js`,
-  `pages/clients.js`), which this policy blocks. Enter would then submit the form, and the link form
-  would put the pairing key in the URL. Those handlers have to move to a listener first.
+  There were inline handlers after all: `onsubmit="return false"` on three forms. The policy blocks
+  them, and Enter in the link form then put the pairing key into the address. One `submit` listener in
+  `main.js` replaces them.
+  Tests: `test_chat_http`: `test_every_response_has_its_headers`, `test_the_window_has_no_inline_handlers`;
+  `test_window_shell`: `test_enter_in_a_form_submits_nothing`.
 
 **Chat page** (`ui/js/pages/chat.js`)
 
@@ -311,3 +313,5 @@ and stop.
 - 2026-12-22, F16 waits for a decision: the window does have inline handlers, `onsubmit="return false"` on three forms.
   The policy blocks them, and Enter in the link form then puts the pairing key into the address. Proposed: one `submit`
   listener in `main.js` instead. Tried in a copy: all 11 pages open and the policy blocks nothing.
+- 2026-12-22, F16 is in, with the `submit` listener as proposed and approved. 195 tests. `land/chat` is pushed over
+  HTTPS with the `gh` login, because the SSH key is locked.
