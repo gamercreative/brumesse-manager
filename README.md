@@ -65,7 +65,7 @@ the service (your settings stay).
 `~/Library/Application Support/Brumesse/config.json` on macOS, `~/.config/brumesse/config.json`
 on Linux. The first start of 2.3 moves the old `config.json` from the project folder there (and
 renames the old one `config.json.moved`). If git already deleted it, the last committed copy is
-recovered from git history. The format is unchanged (`defaults` plus `machines.<name>`), so you
+recovered from git history, on a machine it names. The format is unchanged (`defaults` plus `machines.<name>`), so you
 can copy one machine's file to another.
 
 ## Linking machines: runner and configurator
@@ -123,6 +123,19 @@ state folder (`remote.json`, mode 600: `~/Library/Application Support/Brumesse` 
 page: the Air's manager adds it when it forwards a request. **New key** (or `manager.py pair
 --new`) unlinks every machine at once. Over Tailscale the traffic is encrypted; over Wi-Fi it is
 plain HTTP, so link over Wi-Fi only on networks you trust.
+
+## Chat (preview)
+
+The Chat page talks to **Hermes** on this machine or on a linked one. It is off by default:
+
+    python3 manager.py chat on          # the Chat page appears in the window
+    python3 manager.py chat remote on   # linked machines may chat here too
+
+The Hermes gateway needs its API server: put an `API_SERVER_KEY` of at least 16 characters in
+`~/.hermes/.env` and restart the gateway. Every message goes into one queue and runs one at a time,
+because everything shares one model. When Hermes wants approval for a command, the page shows it
+with **Allow once** and **Deny**. `chat off` lets a running message finish and starts no new one.
+Qwen Code is listed but isn't built yet.
 
 ## Connecting apps (Clients page)
 
@@ -228,6 +241,7 @@ python3 manager.py use "qwen4"       # run a llama.cpp preset and make it the de
 python3 manager.py llama-cmd qwen4   # print a preset's llama-server command
 python3 manager.py bench llama
 python3 manager.py login on|off
+python3 manager.py chat on|off       # the Chat page (preview, off by default)
 python3 manager.py actions           # every action and whether a linked machine may run it
 ```
 
@@ -254,11 +268,12 @@ hm/
   lifecycle.py        Apply, Start all, Stop all, start at login, watchdog
   remote.py           runner (answers linked machines) and links (the Macs this one controls)
   clients.py          endpoints and client setup (Qwen Code, Hermes)
+  chat_store.py chat_worker.py chat_agents.py  chats and turns (SQLite), the queue, the agents
   status.py server.py the status payload and the HTTP API
 ui/
   index.html style.css  the window and its glass design
   js/core.js js/main.js shared helpers, the sidebar, polling, the device switch
-  js/pages/*.js         the custom pages (llama.cpp, Models, Benchmark, Fans, Clients, Devices, Logs)
+  js/pages/*.js         the custom pages (llama.cpp, Models, Chat, Benchmark, Fans, Clients, Devices, Logs)
   js/panels/*.js        the generic panels other pages are made of (meter, table, form, ...)
 modules/              drop-in packages that add cards, actions and pages without touching hm/ or ui/
 app/main.swift        the macOS window (vibrancy) and menu-bar icon; build-app.sh builds it
