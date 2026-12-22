@@ -4,8 +4,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hm import ollama, paths, server, status  # noqa: F401  (server registers every card)
-from tests.fakes import FakeRun, fixture, patched_run, temp_config
+import tests  # noqa: F401  (a temporary HOME, before hm is imported)
+from hm import hermes, ollama, paths, registry, server, status  # noqa: F401  (server registers every card)
+from hm.platform.darwin import Darwin
+from tests.fakes import FakeRun, fixture, patched_platform, patched_run, temp_config
 
 DARWIN = {
     ("sysctl", "-n", "hw.memsize"): (0, fixture("darwin/sysctl_hw.memsize.txt")),
@@ -31,6 +33,11 @@ def no_ollama(*a, **k):
 class StatusTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self._saved_components = list(registry.COMPONENTS)
+        self._platform = patched_platform(Darwin())
+        self._platform.__enter__()
+        registry.component("desktop", "Hermes desktop", 50, scope="system", icon="window", needs="hermes_desktop")(
+            hermes.card_desktop)
         self.patches = [mock.patch.object(paths, "REMOTE_PATH", os.path.join(self.tmp.name, "remote.json")),
                         mock.patch.object(paths, "LLAMA_STATE", os.path.join(self.tmp.name, "llama.json")),
                         mock.patch.object(ollama, "http_json", no_ollama)]
@@ -40,6 +47,8 @@ class StatusTest(unittest.TestCase):
     def tearDown(self):
         for p in self.patches:
             p.stop()
+        registry.COMPONENTS[:] = self._saved_components
+        self._platform.__exit__(None, None, None)
         self.tmp.cleanup()
 
     def payload(self, remote_view):

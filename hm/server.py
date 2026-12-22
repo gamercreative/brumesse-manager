@@ -18,10 +18,10 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # Importing these registers their cards, actions, pages and panels.
-from . import (bench, clients, fans, hermes, lifecycle, library, llama, modules, ollama, overview, paths,  # noqa: F401
-               registry, remote, settings_form, system)
+from . import (bench, chat_agents, chat_store, chat_worker, clients, fans, hermes, lifecycle, library, llama,  # noqa: F401
+               modules, ollama, overview, paths, registry, remote, settings_form, system)
 from . import VERSION
-from .config import machine_name, save_settings, settings
+from .config import machine_name, save_settings, settings, settings_lock
 from .jobs import JOB
 from .platform import P
 from .status import status
@@ -29,6 +29,18 @@ from .status import status
 modules.load_all()  # drop-in modules/ packages register their cards, actions and panels too
 
 registry.page("logs", "Logs", "logs", 90, custom=True)
+
+
+def _sync_chat(s):
+    """The Chat page and the queue exist only while chat_enabled is on. Called at startup, after
+    saving settings and every few seconds, so `manager.py chat on` in a terminal works too."""
+    if s.get("chat_enabled"):
+        registry.page("chat", "Chat", "chat", 15, custom=True)
+        chat_worker.start_worker()
+    else:
+        registry.PAGES.pop("chat", None)
+        chat_worker.stop_worker(timeout=0)  # a turn that is running finishes, no new one starts
+
 
 TOKEN = secrets.token_urlsafe(24)
 ALLOWED_HOSTS = set()
@@ -108,7 +120,10 @@ def r_library(req):
 @route("GET", "/api/logs", remote_ok=True)
 def r_logs(req):
     name = req.q("name", "llama")
-    lines = min(int(req.q("lines", "300")), 2000)
+    try:
+        lines = max(1, min(int(req.q("lines", "300")), 2000))
+    except ValueError:
+        return 400, {"error": "lines must be a number"}
     if name not in paths.LOGS:
         return 404, {"error": "unknown log"}
     if req.remote and name not in paths.REMOTE_LOGS:
@@ -118,6 +133,7 @@ def r_logs(req):
 
 @route("GET", "/api/manifest", remote_ok=True)
 def r_manifest(req):
+    _sync_chat(settings())  # so that reloading the window right after `manager.py chat on` shows the page
     return registry.manifest(req.remote, machine_name(), VERSION)
 
 
@@ -210,13 +226,18 @@ def r_do(req):
 
 @route("POST", "/api/settings")
 def r_settings(req):
-    cur = settings()
-    new = dict(cur)
-    new.update(req.body.get("settings") or {})
-    # presets have their own endpoints; never let a stale form overwrite them
-    new["llama_presets"], new["llama_preset"] = cur.get("llama_presets"), cur.get("llama_preset")
-    s = save_settings(new)
+    changes = req.body.get("settings") or {}
+    if not isinstance(changes, dict):
+        return 400, {"error": "settings must be an object"}
+    with settings_lock():
+        cur = settings()
+        new = dict(cur)
+        new.update(changes)
+        # presets have their own endpoints; never let a stale form overwrite them
+        new["llama_presets"], new["llama_preset"] = cur.get("llama_presets"), cur.get("llama_preset")
+        s = save_settings(new)
     remote.sync_runner(RunnerHandler, s)
+    _sync_chat(s)
     return {"settings": s}
 
 
@@ -361,7 +382,186 @@ def r_link_test(req):
     return remote.hello(l["url"], l["key"])
 
 
+# ---------------------------------------------------------------- chat
+
+def _chat_guard(req):
+    s = settings()
+    if not s.get("chat_enabled"):
+        return s, (403, {"error": "Chat is disabled on this machine."})
+    if req.remote and not s.get("chat_remote"):
+        return s, (403, {"error": "Remote chat is disabled on this machine."})
+    return s, None
+
+
+@route("GET", "/api/chat", remote_ok=True)
+def r_chat(req):
+    s, err = _chat_guard(req)
+    if err:
+        return err
+    repos = [{"name": name, "base": (info or {}).get("base") or "main"}
+             for name, info in sorted((s.get("chat_repos") or {}).items())]
+    return {
+        "agents": chat_agents.list_agents(s),
+        "repos": repos,
+        "chats": chat_store.list_chats(),
+        "queue": chat_store.queue_snapshot(),
+    }
+
+
+@route("GET", "/api/chat/thread", remote_ok=True)
+def r_chat_thread(req):
+    _, err = _chat_guard(req)
+    if err:
+        return err
+    cid = str(req.q("id", "") or "").strip()
+    if not cid:
+        return 400, {"error": "missing id"}
+    try:
+        after, since = int(req.q("after") or 0), req.q("since")
+        since = int(since) if since else None
+    except ValueError:
+        return 400, {"error": "after and since must be numbers"}
+    chat = chat_store.get_chat(cid)
+    if chat is None:
+        return 404, {"error": "no such chat"}
+    # Events first: the turn of every event sent here is then in `turns` too, or already known.
+    events = chat_store.list_events(cid, after=after, limit=chat_store.MAX_EVENTS_PAGE)
+    turns = chat_store.list_turns(cid, since=since)
+    last = events[-1]["seq"] if events else max(0, after)
+    more = len(events) == chat_store.MAX_EVENTS_PAGE and bool(chat_store.list_events(cid, after=last, limit=1))
+    return {"chat": chat_store.public_chat(chat), "turns": turns, "events": events, "last": last, "more": more,
+            "rev": max([t["rev"] for t in turns] + [since or 0])}
+
+
+@route("POST", "/api/chat/new", remote_ok=True)
+def r_chat_new(req):
+    s, err = _chat_guard(req)
+    if err:
+        return err
+    b = req.body
+    try:
+        agent, repo, mode = chat_agents.validate_new_chat(s, b.get("agent"), b.get("repo"), b.get("mode"))
+    except ValueError as e:
+        return 400, {"error": str(e)}
+    chat = chat_store.create_chat(agent, repo, mode)
+    return {"id": chat["id"]}
+
+
+@route("POST", "/api/chat/send", remote_ok=True)
+def r_chat_send(req):
+    _, err = _chat_guard(req)
+    if err:
+        return err
+    b = req.body
+    cid = str(b.get("id") or "").strip()
+    if not cid:
+        return 400, {"error": "missing id"}
+    try:
+        turn = chat_store.add_turn(cid, b.get("text"), b.get("key"),
+                                   client=req.client if req.remote else "local")
+    except LookupError as e:
+        return 404, {"error": str(e)}
+    except ValueError as e:
+        return 400, {"error": str(e)}
+    if turn["status"] == "queued":
+        chat_worker.wake_worker()
+    return {"turn": turn}
+
+
+@route("POST", "/api/chat/stop", remote_ok=True)
+def r_chat_stop(req):
+    _, err = _chat_guard(req)
+    if err:
+        return err
+    tid = str(req.body.get("turn") or "").strip()
+    if not tid:
+        return 400, {"error": "missing turn"}
+    try:
+        chat_store.stop_turn(tid)
+    except LookupError as e:
+        return 404, {"error": str(e)}
+    return {"ok": True}
+
+
+@route("POST", "/api/chat/approve", remote_ok=True)
+def r_chat_approve(req):
+    _, err = _chat_guard(req)
+    if err:
+        return err
+    b = req.body
+    tid = str(b.get("turn") or "").strip()
+    request_id = str(b.get("request_id") or "").strip()
+    choice = str(b.get("choice") or "").strip()
+    if not tid or not request_id or choice not in ("once", "deny"):
+        return 400, {"error": "turn, request_id, and choice ('once' or 'deny') are required"}
+    turn = chat_store.get_turn(tid)
+    if turn is None:
+        return 404, {"error": "no such turn"}
+    if turn["status"] != "waiting_approval":
+        return 409, {"error": "turn is not waiting for approval"}
+    chat = chat_store.get_chat(turn["chat_id"])
+    agent = chat_agents.get_agent(chat["agent"]) if chat else None
+    if agent is None:
+        return 400, {"error": "unknown agent"}
+    try:
+        agent.approve(turn, request_id, choice)
+    except ValueError as e:
+        return 400, {"error": str(e)}
+    return {"ok": True}
+
+
+@route("GET", "/api/chat/diff", remote_ok=True)
+def r_chat_diff(req):
+    _, err = _chat_guard(req)
+    if err:
+        return err
+    cid = str(req.q("id", "") or "").strip()
+    if not cid:
+        return 400, {"error": "missing id"}
+    if chat_store.get_chat(cid) is None:
+        return 404, {"error": "no such chat"}
+    return {"stat": "", "diff": "", "cut": False}
+
+
+@route("POST", "/api/chat/pr", remote_ok=True)
+def r_chat_pr(req):
+    _, err = _chat_guard(req)
+    if err:
+        return err
+    cid = str(req.body.get("id") or "").strip()
+    if not cid:
+        return 400, {"error": "missing id"}
+    chat = chat_store.get_chat(cid)
+    if chat is None:
+        return 404, {"error": "no such chat"}
+    if chat_store.has_active_turn(cid):
+        return 409, {"error": "Cannot open a PR while a turn is active."}
+    return 400, {"error": "No branch to open a PR from."}
+
+
+@route("POST", "/api/chat/discard", remote_ok=True)
+def r_chat_discard(req):
+    _, err = _chat_guard(req)
+    if err:
+        return err
+    cid = str(req.body.get("id") or "").strip()
+    if not cid:
+        return 400, {"error": "missing id"}
+    try:
+        chat_store.discard_chat(cid)
+    except LookupError as e:
+        return 404, {"error": str(e)}
+    except RuntimeError as e:
+        return 409, {"error": str(e)}
+    return {"ok": True}
+
+
 # ---------------------------------------------------------------- HTTP plumbing
+
+# If a page ever put untrusted text into its HTML by mistake, the browser would still not run it.
+CSP = ("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; "
+       "base-uri 'none'; frame-ancestors 'none'")
+
 
 class _Base(BaseHTTPRequestHandler):
     server_version = "Brumesse/" + VERSION
@@ -369,6 +569,16 @@ class _Base(BaseHTTPRequestHandler):
 
     def log_message(self, *a):
         pass
+
+    # Here and not in send(): http.server answers some requests itself, a PUT for one, with its own page.
+    def send_header(self, name, value):
+        super().send_header(name, value)
+        if name == "Content-Type" and value.startswith("text/html"):
+            super().send_header("Content-Security-Policy", CSP)
+
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        super().end_headers()
 
     def send(self, code, body, ctype="application/json"):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
@@ -405,8 +615,10 @@ class _Base(BaseHTTPRequestHandler):
             return self.send(403, {"error": "That can only be done on the machine itself."})
         try:
             body = self.body_json(self.read_body() if raw is None else raw) if method == "POST" else {}
-        except ValueError:
+        except (ValueError, RecursionError):  # RecursionError: thousands of nested brackets
             return self.send(400, {"error": "bad json"})
+        if not isinstance(body, dict):
+            return self.send(400, {"error": "The request body must be a JSON object."})
         req = Request(method, url.path, urllib.parse.parse_qs(url.query), body, self.remote_call, client)
         try:
             res = fn(req)
@@ -468,8 +680,10 @@ class LocalHandler(_Base):
         m = re.match(r"^/api/link/([a-z0-9._-]+)(/api/.*)$", self.path)
         if not m:
             return self.send(404, {"error": "not found"})
-        n = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(n) if n else None
+        try:
+            body = self.read_body() or None
+        except ValueError as e:
+            return self.send(400, {"error": str(e)})
         code, data, ctype = remote.proxy(m.group(1), method, m.group(2), body)
         self.send(code, data, ctype)
 
@@ -506,6 +720,7 @@ def _keep_runner_in_sync():
         time.sleep(RUNNER_SYNC_EVERY)
         try:
             remote.sync_runner(RunnerHandler, settings())
+            _sync_chat(settings())  # read again: finding an address above can take seconds
         except Exception as e:  # a bad setting must not stop the loop; say what failed
             print("Brumesse: runner sync failed: %s" % e, file=sys.stderr, flush=True)
 
@@ -515,7 +730,9 @@ def serve(port, open_browser=False, background=True):
     srv = ThreadingHTTPServer(("127.0.0.1", port), LocalHandler)
     url = "http://127.0.0.1:%d/" % port
     print("Brumesse %s on %s" % (VERSION, url), flush=True)
-    remote.sync_runner(RunnerHandler, settings())
+    s = settings()
+    remote.sync_runner(RunnerHandler, s)
+    _sync_chat(s)
     threading.Thread(target=_keep_runner_in_sync, daemon=True).start()
     if background:
         lifecycle.start_background()

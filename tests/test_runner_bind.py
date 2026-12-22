@@ -6,6 +6,7 @@ from contextlib import ExitStack, redirect_stderr
 from http.server import BaseHTTPRequestHandler
 from unittest import mock
 
+import tests  # noqa: F401  (a temporary HOME, before hm is imported)
 from hm import remote
 
 
@@ -20,9 +21,13 @@ def free_port():
 class FakePlatform(object):
     def __init__(self, default="tailscale"):
         self.ts, self.default = None, default
+        self.lan = None
 
     def tailscale_ip(self):
         return self.ts
+
+    def lan_ip(self):
+        return self.lan
 
     def default_runner_bind(self):
         return self.default
@@ -64,6 +69,36 @@ class RunnerBindTest(unittest.TestCase):
         st = self.sync(runner_bind="tailscale")
         self.assertFalse(st["listening"])
         self.assertIn("waiting for Tailscale", st["error"])
+
+    def test_lan_waits_for_an_address(self):
+        st = self.sync(runner_bind="lan")
+        self.assertFalse(st["listening"])
+        self.assertEqual(st["error"], "waiting for a network address")
+        self.sync(runner_bind="lan")
+        self.assertEqual(self.err.getvalue().count("waiting for a network address"), 1)
+        self.p.lan = "127.0.0.1"
+        st = self.sync(runner_bind="lan")
+        self.assertEqual((st["listening"], st["host"], st["error"]), (True, "127.0.0.1", None))
+
+    def test_lan_follows_an_address_change(self):
+        self.p.lan = "127.0.0.1"
+        self.assertEqual(self.sync(runner_bind="lan")["host"], "127.0.0.1")
+        self.p.lan = "localhost"
+        st = self.sync(runner_bind="lan")
+        self.assertEqual((st["listening"], st["host"]), (True, "localhost"))
+
+    def test_lan_keeps_its_socket_while_the_network_is_away(self):
+        self.p.lan = "127.0.0.1"
+        self.assertTrue(self.sync(runner_bind="lan")["listening"])
+        self.p.lan = None
+        st = self.sync(runner_bind="lan")
+        self.assertEqual((st["listening"], st["host"]), (True, "127.0.0.1"))
+
+    def test_changing_bind_to_lan_closes_other_listeners(self):
+        self.assertEqual(self.sync(runner_bind="127.0.0.1")["host"], "127.0.0.1")
+        st = self.sync(runner_bind="lan")
+        self.assertFalse(st["listening"])
+        self.assertEqual(st["error"], "waiting for a network address")
 
     def test_off_stops_it(self):
         self.assertTrue(self.sync(runner_bind="127.0.0.1")["listening"])

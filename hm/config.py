@@ -5,9 +5,12 @@ shared "defaults" + "machines.<name>" layout, so one file can still be copied be
 only values that differ from the defaults are written under this machine's name.
 Anything secret (pairing keys) lives in the state folder instead, never in this file.
 """
+import contextlib
+import fcntl
 import json
 import os
 import sys
+import threading
 
 from . import paths
 from .platform import P
@@ -44,25 +47,71 @@ DEFAULTS = {
     # linking machines: this one answers a configurator (the Air) on runner_bind:runner_port when enabled
     "runner_enabled": False,
     "runner_port": 8766,
-    "runner_bind": "",  # an address, or "tailscale"; empty: the platform's default (see remote.py)
+    "runner_bind": "",  # an address, "lan" or "tailscale"; empty: the platform's default (see remote.py)
+    # chat
+    "chat_enabled": False,
+    "chat_remote": False,
+    "chat_allow_full": False,
+    "chat_repos": {},
 }
 
 
 machine_name = Cached(lambda: P.machine_name(), 300)  # LocalHostName on macOS, the hostname elsewhere
 
+_LOCK = threading.RLock()
+_HELD = {"depth": 0, "fd": None}
+
+
+@contextlib.contextmanager
+def settings_lock():
+    """Hold this around the whole "read the settings, change them, save them".
+
+    Without it two saves at the same moment start from the same file, and the second undoes the
+    first. Keeps out other threads (RLock) and other processes, such as manager.py in a terminal
+    (flock on <config.json>.lock). Re-entrant."""
+    with _LOCK:
+        if _HELD["depth"] == 0:
+            os.makedirs(os.path.dirname(paths.CONFIG_PATH), exist_ok=True)
+            fd = os.open(paths.CONFIG_PATH + ".lock", os.O_CREAT | os.O_RDWR, 0o600)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            except BaseException:
+                os.close(fd)
+                raise
+            _HELD["fd"] = fd
+        _HELD["depth"] += 1
+        try:
+            yield
+        finally:
+            _HELD["depth"] -= 1
+            if _HELD["depth"] == 0:
+                os.close(_HELD["fd"])  # closing the file lets go of the flock
+                _HELD["fd"] = None
+
+
+_NOT_IN_GIT = set()  # (folder, machine) already looked up: settings are read every few seconds
+
 
 def _from_git():
-    """config.json as last committed, for a checkout where git deleted it when it was untracked."""
-    code, rev = run(["git", "-C", paths.PROJECT_DIR, "log", "-1", "--format=%H", "--", "config.json"], timeout=10)
-    if code != 0 or not rev:
+    """config.json as last committed, for a checkout where git deleted it when it was untracked.
+    Only when this machine is in it: anywhere else it would bring back someone else's settings."""
+    machine = machine_name()
+    if (paths.PROJECT_DIR, machine) in _NOT_IN_GIT:
         return None
-    for ref in (rev, rev + "^"):  # the last commit either changed the file or removed it
+    code, rev = run(["git", "-C", paths.PROJECT_DIR, "log", "-1", "--format=%H", "--", "config.json"], timeout=10)
+    if code == 124:
+        return None  # git timed out: ask again next time
+    for ref in (rev, rev + "^") if code == 0 and rev else ():  # the last commit changed the file or removed it
         code, text = run(["git", "-C", paths.PROJECT_DIR, "show", "%s:config.json" % ref], timeout=10)
         if code == 0:
             try:
-                return json.loads(text)
+                data = json.loads(text)
             except ValueError:
-                return None
+                break
+            if isinstance(data, dict) and machine in (data.get("machines") or {}):
+                return data
+            break
+    _NOT_IN_GIT.add((paths.PROJECT_DIR, machine))
     return None
 
 
@@ -71,18 +120,20 @@ def migrate_config():
     Returns where the settings came from, or None."""
     if os.path.exists(paths.CONFIG_PATH):
         return None
-    if os.path.exists(paths.LEGACY_CONFIG_PATH):
-        with open(paths.LEGACY_CONFIG_PATH) as f:
-            data = json.load(f)
+    legacy = os.path.exists(paths.LEGACY_CONFIG_PATH)
+    data = None if legacy else _from_git()
+    if not legacy and data is None:
+        return None  # nothing to move, and only reading settings must not create files
+    with settings_lock():
+        if os.path.exists(paths.CONFIG_PATH):
+            return None  # another thread or process was faster
+        if legacy:
+            with open(paths.LEGACY_CONFIG_PATH) as f:
+                data = json.load(f)
         write_json(paths.CONFIG_PATH, data)
-        os.replace(paths.LEGACY_CONFIG_PATH, paths.LEGACY_CONFIG_PATH + ".moved")
-        source = paths.LEGACY_CONFIG_PATH
-    else:
-        data = _from_git()
-        if data is None:
-            return None
-        write_json(paths.CONFIG_PATH, data)
-        source = "git history"
+        if legacy:
+            os.replace(paths.LEGACY_CONFIG_PATH, paths.LEGACY_CONFIG_PATH + ".moved")
+    source = paths.LEGACY_CONFIG_PATH if legacy else "git history"
     print("Brumesse: settings moved from %s to %s" % (source, paths.CONFIG_PATH), file=sys.stderr)
     return source
 
@@ -113,15 +164,17 @@ def settings():
 
 def save_settings(new_effective):
     """Store only the values that differ from the defaults, under this machine's name."""
-    cfg = load_config()
-    base = base_settings(cfg)
-    overrides = {k: v for k, v in new_effective.items() if k in base and base.get(k) != v}
-    cfg.setdefault("machines", {})[machine_name()] = overrides
-    cfg.setdefault("_help", "Brumesse settings. Per-machine changes live under machines.<name>; "
-                            "the manager writes there when you press Save.")
-    write_json(paths.CONFIG_PATH, cfg)
-    return settings()
+    with settings_lock():
+        cfg = load_config()
+        base = base_settings(cfg)
+        overrides = {k: v for k, v in new_effective.items() if k in base and base.get(k) != v}
+        cfg.setdefault("machines", {})[machine_name()] = overrides
+        cfg.setdefault("_help", "Brumesse settings. Per-machine changes live under machines.<name>; "
+                                "the manager writes there when you press Save.")
+        write_json(paths.CONFIG_PATH, cfg)
+        return settings()
 
 
 def update_settings(**changes):
-    return save_settings(dict(settings(), **changes))
+    with settings_lock():
+        return save_settings(dict(settings(), **changes))

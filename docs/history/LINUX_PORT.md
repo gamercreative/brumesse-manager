@@ -1,6 +1,7 @@
 # Brumesse Linux port: the brief
 
-Saved verbatim from the owner's instructions (2026-12-17) so the run can re-read it.
+Saved verbatim from the owner's instructions (2026-12-17) so the run can re-read it. The files it
+asks for, `REVIEW.md` and `FINAL_REPORT.md`, are beside it now.
 
 ---
 

@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import tests  # noqa: F401  (a temporary HOME, before hm is imported)
 from hm import config, llama, paths
 from tests.fakes import temp_config
 

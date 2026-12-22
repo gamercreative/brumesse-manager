@@ -2,7 +2,7 @@
 
 main is at the Phase E merge. Every phase was merged with `--no-ff` and pushed, with no force push
 and no history rewrite. The pre-review state is tagged `pre-review`. There are 94 unit tests
-(none existed before) and they pass on Python 3.9. Details: `docs/REVIEW.md` (old work) and
+(none existed before) and they pass on Python 3.9. Details: `REVIEW.md` beside this file (old work) and
 `docs/ARCHITECTURE.md` (design and phase notes).
 
 ## The overnight work: kept, fixed, dropped

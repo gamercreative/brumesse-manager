@@ -30,7 +30,7 @@ function chooser() {
   const eps = (data.endpoints || []).filter((e) => !e.error);
   if (!eps.length) return `<div class="notice">${icon("info")}<div>No engine is running yet. Start llama.cpp or Ollama (here or on a linked machine) and its endpoint shows up here.</div></div>`;
   const { ep, model, ctx } = chosen();
-  return `<form class="fields" id="chooser" onsubmit="return false">
+  return `<form class="fields" id="chooser">
     <label class="field">Endpoint<select name="endpoint">${eps.map((e) => `<option value="${esc(e.id)}" ${e.id === ep.id ? "selected" : ""}>${esc(e.engine)} · ${esc(e.where)}</option>`).join("")}</select></label>
     <label class="field">Model<select name="model">${(ep.models || []).map((m) => `<option ${m === model ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></label>
     <label class="field">Context the app should assume<input name="ctx" type="number" value="${ctx}" min="1024" step="1024"></label>

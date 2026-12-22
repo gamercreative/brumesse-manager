@@ -6,6 +6,8 @@ set -e
 DIR="${0:A:h}"
 NAME="Brumesse"
 APP="$DIR/build/$NAME.app"
+VERSION="$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' "$DIR/hm/__init__.py")"
+[[ -n "$VERSION" ]] || { echo "build-app.sh: no VERSION in hm/__init__.py" >&2; exit 1; }
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -33,7 +35,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>$NAME</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.1</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>

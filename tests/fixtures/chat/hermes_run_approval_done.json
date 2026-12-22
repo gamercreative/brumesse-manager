@@ -1,0 +1,22 @@
+{
+  "object": "hermes.run",
+  "model": "hermes-agent",
+  "runtime": {
+    "provider": "",
+    "model": "",
+    "route_source": "global"
+  },
+  "created_at": 1797509709.85005,
+  "pending_controls": [],
+  "run_id": "run_2153d03e832243738f121210f43d78dc",
+  "status": "completed",
+  "session_id": "brumesse-fedcba987654",
+  "admission_id": "29a6c933b480453babc12466482e8749",
+  "execution_generation": 1,
+  "output": "Command was denied. The system has blocked this destructive action because the user did not provide explicit consent for deleting files/directories. \n\nIf you want me to proceed with that deletion, please confirm explicitly that it's okay to delete the directory and its contents.",
+  "usage": {
+    "input_tokens": 24934,
+    "output_tokens": 228,
+    "total_tokens": 25162
+  }
+}

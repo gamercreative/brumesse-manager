@@ -40,7 +40,7 @@ export default function form(d, panel) {
     `<button class="btn${b.primary ? " primary" : ""}" data-submit="${esc(panel.id)}" data-index="${i}">${b.icon ? icon(b.icon) : ""}${esc(b.label)}</button>`).join("");
   return `${d.title ? `<div class="panel-head"><h2>${esc(d.title)}</h2></div>` : ""}
     ${off && d.readonly_note ? `<div class="notice" style="margin-bottom:12px">${icon("lock")}<div>${esc(d.readonly_note)}</div></div>` : ""}
-    <form class="fields" onsubmit="return false">${groups}</form>
+    <form class="fields">${groups}</form>
     ${btns ? `<div class="btns" style="margin-top:16px">${btns}<span class="hint" data-msg></span></div>` : ""}`;
 }
 

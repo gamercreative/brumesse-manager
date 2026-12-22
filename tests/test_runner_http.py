@@ -9,6 +9,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 from unittest import mock
 
+import tests  # noqa: F401  (a temporary HOME, before hm is imported)
 from hm import paths, remote, server
 from tests.fakes import FakeRun, fixture, patched_run
 
@@ -76,7 +77,7 @@ class RunnerHTTPTest(unittest.TestCase):
 
     def test_system_action_is_403_and_never_runs(self):
         with mock.patch.object(server, "_start_job") as start:
-            code, _ = self.via_link("POST", "/api/action", {"name": "gpu"})
+            code, _ = self.via_link("POST", "/api/action", {"name": "apply"})
             self.assertEqual(code, 403)
             code, _ = self.via_link("POST", "/api/settings", {"settings": {"runner_enabled": False}})
             self.assertEqual(code, 403)

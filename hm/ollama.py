@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 
 from . import paths
-from .config import save_settings, settings
+from .config import settings, update_settings
 from .platform import P
 from .registry import action, component
 from .util import http_json
@@ -356,7 +356,7 @@ def pull_model(log, name):
 
 
 def set_hermes_model(log, name):
-    save_settings(dict(settings(), model=name, hermes_backend="ollama"))
+    update_settings(model=name, hermes_backend="ollama")
     log("Hermes is now set to use %s through Ollama. Press Apply settings (Overview) to push it "
         "to Hermes and load it." % name)
 

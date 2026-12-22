@@ -13,7 +13,7 @@ Imports point down only. A module may import anything in a lower layer, never a 
 | 1 platform | `platform/` (`base`, `darwin`, `linux`) | everything that differs per OS |
 | 2 plumbing | `paths`, `config`, `jobs`, `registry` | file locations, settings layers, actions/cards/panels |
 | 3 engines | `system`, `gguf`, `ollama`, `llama`, `hermes`, `fans`/`smc` (Mac) | one module per thing Brumesse runs |
-| 4 rules | `engines`, `library`, `lifecycle`, `remote`, `clients`, `processes`, `bench` | built on the engines |
+| 4 rules | `engines`, `library`, `lifecycle`, `remote`, `clients`, `processes`, `bench`, `chat_store`, `chat_agents`, `chat_worker` | built on the engines |
 | 5 surface | `status`, `manifest`, `server`, `cli` | what the window and the terminal call |
 | 6 UI | `ui/` | draws data from layer 5, local or linked |
 
@@ -54,7 +54,8 @@ card, button, CLI command and remote capability all disappear together.
 - Settings: `<config>/config.json` (`~/Library/Application Support/Brumesse/` on macOS,
   `~/.config/brumesse/` on Linux). Same format as before: `defaults` plus `machines.<name>`, so a
   file can still be copied between machines. Migrated once from the repo's `config.json`, or,
-  when git already deleted that, from the last committed copy in git history.
+  when git already deleted that, from the last committed copy in git history if it names this
+  machine. `settings_lock()` is held from reading the settings to saving them.
 - State (pairing key, links, llama state, benchmarks): `~/Library/Application Support/Brumesse/`
   and `~/.local/state/brumesse/`. Logs: `~/Library/Logs`, `~/.local/state/brumesse/logs`.
 
@@ -106,9 +107,13 @@ card, button, CLI command and remote capability all disappear together.
   only after a valid signature. The key lives in the state folder (0600), never in settings,
   never in the page. Routes are local-only unless marked `remote_ok`; actions are `engine`
   (a linked machine may run them) or `system` (only on the machine itself).
-- **Bind**: `runner_bind` = `tailscale` (Linux default), `lan`, `0.0.0.0` or an address. If
-  the wanted address is missing (Tailscale down), the runner retries every 15 s and says so;
-  it never falls back to 0.0.0.0 by itself.
+- **Bind**: `runner_bind` = `tailscale` (Linux default), `lan` (this machine's address on the
+  local network; works since 2.5.1), `0.0.0.0` or an address. If the wanted address is missing
+  (Tailscale down, no network yet), the runner retries every 15 s and says so. It follows an
+  address that changes, and never falls back to 0.0.0.0 by itself.
+- **Chat** (off by default): every chat route goes through one guard. A linked machine gets in
+  only while `chat_remote` is on, and Full mode is a third switch. Text from agents is shown as
+  text, never as HTML.
 - **Root on Linux**: `install-linux.sh` installs a root-owned helper that writes only
   whitelisted `OLLAMA_*` values into Ollama's drop-in, and a sudoers rule that allows exactly
   that helper and `systemctl start|stop|restart ollama`. No password is ever stored.

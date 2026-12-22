@@ -72,6 +72,31 @@ def temp_config(data=None, machine="test-machine"):
 
 
 @contextlib.contextmanager
+def save_in_between(*modules, **changes):
+    """Another save lands right after `modules` first read the settings, before they write.
+
+    A caller that holds settings_lock() around both makes the other save wait, so both changes
+    survive. A caller that doesn't is given time to be overtaken, and then undoes the other one."""
+    import threading
+    from hm import config
+    real, others = config.settings, []
+
+    def read(*args):
+        s = real(*args)
+        if not others:
+            others.append(threading.Thread(target=config.update_settings, kwargs=changes, daemon=True))
+            others[0].start()
+            others[0].join(0.2)
+        return s
+    with contextlib.ExitStack() as stack:
+        for m in (config,) + modules:
+            stack.enter_context(mock.patch.object(m, "settings", read))
+        yield
+        for t in others:
+            t.join(10)
+
+
+@contextlib.contextmanager
 def patched_platform(platform):
     """Make every loaded hm module see `platform` as P (they import it by name)."""
     patches = [mock.patch.object(m, "P", platform) for name, m in list(sys.modules.items())

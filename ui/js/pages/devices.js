@@ -18,7 +18,7 @@ function runnerPanel() {
       <label class="switch"><input type="checkbox" id="runnerOn" ${on ? "checked" : ""}>
         <span class="text">Answer linked machines<small>Off by default. Only requests with the pairing key are answered.</small></span></label>
       <div class="spacer"></div>
-      <label class="field" style="width:130px" title="An address, or tailscale for this machine's Tailscale address. Empty: ${esc(data.runner_bind_default)}.">Listen on<input id="runnerBind" class="mono" value="${esc(data.runner_bind)}" placeholder="${esc(data.runner_bind_default)}"></label>
+      <label class="field" style="width:130px" title="An address, lan for this machine's address on the local network, or tailscale for its Tailscale address. Empty: ${esc(data.runner_bind_default)}.">Listen on<input id="runnerBind" class="mono" value="${esc(data.runner_bind)}" placeholder="${esc(data.runner_bind_default)}"></label>
       <label class="field" style="width:96px">Port<input id="runnerPort" type="number" value="${data.runner_port}" min="1024" max="65535"></label></div>
     ${on ? `<dl class="kv">
       <dt>Pairing key</dt><dd><code style="flex:1">${reveal ? esc(key) : "•".repeat(16)}</code>
@@ -50,7 +50,7 @@ function linksPanel() {
         <td><div class="btns"><button class="btn small primary" data-target="${esc(l.id)}">${icon("link")}Control</button>
           <button class="btn small" data-link-test="${esc(l.id)}">Test</button>
           <button class="btn small danger" data-unlink="${esc(l.id)}">Remove</button></div></td></tr>`).join("")}</tbody></table></div>` : ""}
-    <form class="fields" id="linkForm" onsubmit="return false">
+    <form class="fields" id="linkForm">
       <label class="field">Address of the other machine <input name="url" placeholder="100.x.y.z (Tailscale) or name.local" class="mono"></label>
       <label class="field">Its pairing key <input name="key" type="password" placeholder="from its Devices page"></label>
       <label class="field">Name (optional) <input name="name" placeholder="Pro"></label>

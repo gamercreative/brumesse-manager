@@ -1,7 +1,7 @@
 """The Settings page as a form panel. Read-only for a linked machine: its settings can only be
 changed on that machine itself (the form says so and the save route isn't reachable remotely)."""
 from . import lifecycle, llama, ollama, status
-from .config import machine_name, save_settings, settings
+from .config import machine_name, save_settings, settings, settings_lock
 from .platform import P
 from .registry import page, panel
 from .util import http_json
@@ -62,18 +62,19 @@ CHECKS = {
 
 
 def save(values):
-    new = dict(settings())
-    for key, check in CHECKS.items():
-        # An unchanged value always passes: it may be one set elsewhere that the form's choices
-        # don't list (a 40k context from the terminal), and saving other fields must still work.
-        if key in values and values[key] is not None and values[key] != new.get(key):
-            try:
-                new[key] = check(values[key])
-            except ValueError as e:
-                raise ValueError("%s: %s" % (key, e))
-    new["keep_alive"] = new["keep_alive"] or "30m"
-    new["models_dir"] = new["models_dir"] or "~/models"
-    save_settings(new)
+    with settings_lock():
+        new = dict(settings())
+        for key, check in CHECKS.items():
+            # An unchanged value always passes: it may be one set elsewhere that the form's choices
+            # don't list (a 40k context from the terminal), and saving other fields must still work.
+            if key in values and values[key] is not None and values[key] != new.get(key):
+                try:
+                    new[key] = check(values[key])
+                except ValueError as e:
+                    raise ValueError("%s: %s" % (key, e))
+        new["keep_alive"] = new["keep_alive"] or "30m"
+        new["models_dir"] = new["models_dir"] or "~/models"
+        save_settings(new)
     return "Saved to config.json for %s." % machine_name()
 
 
