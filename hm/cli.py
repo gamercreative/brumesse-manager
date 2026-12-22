@@ -20,7 +20,11 @@ USAGE = """Brumesse: run and watch the local model stack on this machine.
   manager.py bench MODEL... [--full]   benchmark llama.cpp presets and Ollama models (see the Benchmark page)
   manager.py login on|off              start Brumesse when you log in (Mac) or at boot (Linux, with linger)
   manager.py runner [on|off]           let linked machines control this one (shows where it listens)
-  manager.py pair [--new]              what to enter on the Mac that controls this one (--new: new key)
+  manager.py pair NAME [--may RIGHTS]  let a device control this machine: prints its address and pairing code, once
+                                       (RIGHTS: view, engine, chat, separated by commas; default view,engine)
+  manager.py devices                   the devices that may control this machine, and their rights
+  manager.py devices may NAME RIGHTS   change what one may do
+  manager.py devices revoke NAME       shut one out; the others stay linked
   manager.py ps                        related processes
   manager.py kill PID [--force]        stop one of them (PID from `ps`)
   manager.py apply                     push settings to Hermes config + Ollama
@@ -84,8 +88,6 @@ def runner_cmd(argv):
     s = settings()
     if len(argv) == 2 and argv[1] in ("on", "off"):
         s = update_settings(runner_enabled=argv[1] == "on")
-        if s["runner_enabled"]:
-            remote.runner_key()  # make one now, so `pair` can show it
         print("Runner %s. A running Brumesse follows within %d seconds." % (argv[1], server.RUNNER_SYNC_EVERY))
     elif len(argv) != 1:
         print("Usage: manager.py runner [on|off]", file=sys.stderr)
@@ -102,16 +104,31 @@ def runner_cmd(argv):
     return 0
 
 
+def _rights(text):
+    return [r.strip() for r in text.split(",") if r.strip()]
+
+
 def pair_cmd(argv):
     from . import remote, system
     from .config import machine_name
+    args, may = argv[1:], list(remote.DEFAULT_RIGHTS)
+    if "--may" in args:
+        i = args.index("--may")
+        if i + 1 >= len(args):
+            args = []
+        else:
+            may = _rights(args[i + 1])
+            args = args[:i] + args[i + 2:]
+    if not args or any(a.startswith("-") for a in args):
+        print("Usage: manager.py pair NAME [--may view,engine,chat]     NAME is the device that will control this one, "
+              "for example Air", file=sys.stderr)
+        return 2
     s = settings()
-    if "--new" in argv:
-        key = remote.new_runner_key()
-        print("New pairing key made. Machines linked with the old key can't control this one until they")
-        print("are linked again with the new key (Devices page: remove the link, then add it again).\n")
-    else:
-        key = remote.runner_key()
+    try:
+        device, code = remote.add_device(" ".join(args), may)
+    except RuntimeError as e:
+        print(str(e), file=sys.stderr)
+        return 1
     port, bind = int(s.get("runner_port") or 8766), remote.runner_bind(s)
     host, why = remote.bind_host(s)
     if bind in ("0.0.0.0", "::"):
@@ -120,14 +137,51 @@ def pair_cmd(argv):
         hosts = [(host, {"tailscale": "Tailscale", "lan": "Wi-Fi / LAN"}.get(bind, "runner_bind"))]
     else:
         hosts = []
-    print("To control %s from a Mac: open Brumesse there, Devices, Control another machine, and enter" % machine_name())
+    print("On %s: open Brumesse, Devices, Control another machine, and enter" % device["name"])
     for h, kind in hosts:
-        print("  Address      http://%s:%d   (%s)" % (h, port, kind))
+        print("  Address       %s:%d   (%s)" % (h, port, kind))
     if not hosts:
-        print("  Address      none yet: %s" % (why or "no network address found"))
-    print("  Pairing key  %s" % key)
+        print("  Address       none yet: %s" % (why or "no network address found"))
+    print("  Pairing code  %s" % code)
+    print("\nIt may then use %s on %s. The code works like a password and isn't shown again;" % (
+        ", ".join(device["may"]), machine_name()))
+    print("if it gets lost: manager.py devices revoke %s, then pair again." % device["name"])
     if not s.get("runner_enabled"):
         print("\nThe runner is off. Turn it on first: manager.py runner on")
+    return 0
+
+
+def devices_cmd(argv):
+    from . import remote
+    args, listed = argv[1:], remote.devices()
+    if not args:
+        for d in listed:
+            print("%-9s %-24s %-18s %s" % (d["id"], d["name"], ",".join(d["may"]),
+                                           "added %s" % d["added"] if d["added"] else "linked before 2.7, one shared key"))
+        if not listed:
+            print("No device may control this machine. Add one with: manager.py pair NAME")
+        return 0
+    if (args[0], len(args) >= 2) == ("revoke", True):
+        name, may = " ".join(args[1:]), None
+    elif args[0] == "may" and len(args) >= 3:
+        name, may = " ".join(args[1:-1]), _rights(args[-1])
+    else:
+        print("Usage: manager.py devices [may NAME view,engine,chat | revoke NAME]", file=sys.stderr)
+        return 2
+    d = next((d for d in listed if name.lower() in (d["id"], d["name"].lower())), None)
+    if not d:
+        print("No device called %s. See: manager.py devices" % name, file=sys.stderr)
+        return 1
+    try:
+        if may is None:
+            remote.revoke_device(d["id"])
+            print("%s can't control this machine any more." % d["name"])
+        else:
+            remote.set_rights(d["id"], may)
+            print("%s may now use: %s" % (d["name"], ", ".join(remote.check_rights(may))))
+    except RuntimeError as e:
+        print(str(e), file=sys.stderr)
+        return 1
     return 0
 
 
@@ -324,6 +378,8 @@ def main(argv):
         return runner_cmd(argv)
     if cmd == "pair":
         return pair_cmd(argv)
+    if cmd == "devices":
+        return devices_cmd(argv)
     if cmd == "chat":
         return chat_cmd(argv)
     if cmd == "serve":

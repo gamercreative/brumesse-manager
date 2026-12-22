@@ -2,16 +2,12 @@
 import json
 import os
 import tempfile
-import threading
 import unittest
-import urllib.error
-import urllib.request
-from http.server import ThreadingHTTPServer
 from unittest import mock
 
 import tests  # noqa: F401  (a temporary HOME, before hm is imported)
 from hm import paths, remote, server
-from tests.fakes import FakeRun, fixture, patched_run
+from tests.fakes import FakeRun, fixture, patched_run, start_runner_server
 
 KEY = "runner-test-key"
 
@@ -22,11 +18,10 @@ class RunnerHTTPTest(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.remote_path = mock.patch.object(paths, "REMOTE_PATH", os.path.join(cls.tmp.name, "remote.json"))
         cls.remote_path.start()
-        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), server.RunnerHandler)
-        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
-        cls.url = "http://127.0.0.1:%d" % cls.srv.server_address[1]
+        cls.srv, cls.url, cls.fp = start_runner_server(server.RunnerHandler)
         with open(paths.REMOTE_PATH, "w") as f:
-            json.dump({"runner_key": KEY, "links": [{"id": "self", "name": "self", "url": cls.url, "key": KEY}]}, f)
+            json.dump({"runner_key": KEY, "links": [{"id": "self", "name": "self", "url": cls.url, "key": KEY,
+                                                   "fingerprint": cls.fp}]}, f)
 
     @classmethod
     def tearDownClass(cls):
@@ -50,17 +45,13 @@ class RunnerHTTPTest(unittest.TestCase):
         return code, json.loads(data.decode() or "{}")
 
     def raw(self, method, path, headers=None, body=None):
-        req = urllib.request.Request(self.url + path, data=body, method=method, headers=headers or {})
-        try:
-            with urllib.request.urlopen(req, timeout=5) as r:
-                return r.status, json.loads(r.read().decode())
-        except urllib.error.HTTPError as e:
-            return e.code, json.loads(e.read().decode() or "{}")
+        code, data, _, _ = remote._fetch(self.url, bytes.fromhex(self.fp), method, path, body, headers, 5)
+        return code, json.loads(data.decode() or "{}")
 
     def test_hello_through_a_link(self):
         code, data = self.via_link("GET", "/api/hello")
         self.assertEqual(code, 200)
-        self.assertEqual(data["auth"], "hmac-v1")
+        self.assertEqual(data["auth"], "hmac-v2")
 
     def test_unsigned_request_is_refused(self):
         code, data = self.raw("GET", "/api/hello")

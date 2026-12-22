@@ -4,6 +4,7 @@ Modules, roughly in dependency order:
 
   platform                              everything that differs per OS (hm/platform/darwin.py, ...)
   paths, util, config, jobs, registry   plumbing (no knowledge of any engine)
+  secure                                certificates and encryption for linked machines
   system                                memory, GPU limit, stay awake, network addresses
   gguf                                  reads GGUF headers (architecture, context, engram/MTP tensors)
   ollama, llama, hermes                 one module per thing the manager runs
@@ -19,4 +20,4 @@ OS commands (launchctl, systemctl, sysctl, ...) belong in hm/platform/, never in
 an action or card that only some machines can do passes needs="<feature>".
 """
 
-VERSION = "2.5.1"
+VERSION = "2.7"

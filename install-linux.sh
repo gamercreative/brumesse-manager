@@ -87,4 +87,4 @@ fi
 say ""
 say "Next, to control this machine from your Mac (over Tailscale):"
 say "  python3 $REPO/manager.py runner on"
-say "  python3 $REPO/manager.py pair    # prints the address and pairing key to enter on the Mac"
+say "  python3 $REPO/manager.py pair Air    # prints the address and pairing code to enter on the Mac called Air"

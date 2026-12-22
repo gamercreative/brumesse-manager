@@ -96,6 +96,16 @@ def save_in_between(*modules, **changes):
             t.join(10)
 
 
+def start_runner_server(handler_cls):
+    """The runner's real TLS server on a loopback port. Returns (server, url, fingerprint in hex)."""
+    import threading
+    from hm import paths, secure
+    identity = secure.identity(paths.LINK_IDENTITY)
+    srv = secure.RunnerServer(("127.0.0.1", 0), handler_cls, identity)
+    threading.Thread(target=srv.serve_forever, args=(0.05,), daemon=True).start()  # 0.05: stops quickly
+    return srv, "https://127.0.0.1:%d" % srv.server_address[1], secure.fingerprint(identity).hex()
+
+
 @contextlib.contextmanager
 def patched_platform(platform):
     """Make every loaded hm module see `platform` as P (they import it by name)."""

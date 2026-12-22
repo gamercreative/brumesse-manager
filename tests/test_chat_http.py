@@ -3,6 +3,7 @@ import io
 import json
 import os
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -17,7 +18,7 @@ from unittest import mock
 
 import tests  # noqa: F401  (a temporary HOME, before hm is imported)
 from hm import chat_store, chat_worker, cli, config, paths, registry, remote, server
-from tests.fakes import save_in_between, temp_config
+from tests.fakes import save_in_between, start_runner_server, temp_config
 
 KEY = "chat-http-test-key"
 SECRET_REPO_PATH = "/super/secret/local/repo/path"
@@ -38,14 +39,13 @@ class ChatHTTPTest(unittest.TestCase):
         threading.Thread(target=cls.local_srv.serve_forever, daemon=True).start()
         cls.local_url = "http://127.0.0.1:%d" % cls.local_port
 
-        cls.runner_srv = ThreadingHTTPServer(("127.0.0.1", 0), server.RunnerHandler)
-        threading.Thread(target=cls.runner_srv.serve_forever, daemon=True).start()
-        cls.runner_url = "http://127.0.0.1:%d" % cls.runner_srv.server_address[1]
+        cls.runner_srv, cls.runner_url, fp = start_runner_server(server.RunnerHandler)
 
         with open(paths.REMOTE_PATH, "w") as f:
             json.dump({
-                "runner_key": KEY,
-                "links": [{"id": "self", "name": "self", "url": cls.runner_url, "key": KEY}],
+                "devices": [{"id": "0a0b0c0d", "name": "Air", "key": KEY, "may": ["view", "engine", "chat"]}],
+                "links": [{"id": "self", "name": "self", "url": cls.runner_url, "key": KEY, "device": "0a0b0c0d",
+                           "fingerprint": fp}],
             }, f)
 
     @classmethod
@@ -327,7 +327,7 @@ class ChatHTTPTest(unittest.TestCase):
             with self.subTest(method=method, path=path):
                 req = urllib.request.Request(url + path, method=method)
                 try:
-                    with urllib.request.urlopen(req, timeout=5) as r:
+                    with urllib.request.urlopen(req, timeout=5, context=ssl._create_unverified_context()) as r:
                         headers = r.headers
                 except urllib.error.HTTPError as e:
                     headers = e.headers
