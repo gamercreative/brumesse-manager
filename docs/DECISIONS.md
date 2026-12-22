@@ -1,0 +1,46 @@
+# Decisions
+
+Choices that had a real alternative, oldest first. Three lines each: what, why, what else.
+
+## The queue thread lets go of chat.lock itself (F5, 2026-12-22)
+
+- What: one Worker object per process. Its thread decides to end and closes the lock file in one step, under a mutex.
+- Why: `stop()` used to close the lock while a turn was still running, so a second worker could start beside it.
+- What else: a new Worker for every start. Then turning chat off and on again during a turn finds the lock taken.
+
+## `rev` counts over all turns, not per chat (F8, 2026-12-22)
+
+- What: every insert or update of a turn gets `MAX(rev) + 1` of the whole table, in the same transaction.
+- Why: one indexed query, no extra table, and "changed after N" means the same in every chat.
+- What else: a timestamp. Two changes can share one, and clocks go backwards.
+
+## Only SQLite opens chat.db (2026-12-22)
+
+- What: the file is created with mode 600 once. After that nothing but SQLite opens it.
+- Why: closing any handle on a file drops all POSIX locks the process holds on it, SQLite's included.
+- What else: checking the mode through a handle on every call, as before. That dropped the locks.
+
+## "Nothing in git" is remembered (F12, 2026-12-22)
+
+- What: a machine that isn't in the old committed `config.json` looks there once per process. A git timeout isn't
+  remembered.
+- Why: settings are read every few seconds, and each look starts two git processes.
+- What else: writing an empty config file to end the search. Then only reading settings would create files.
+
+## Loads of one chat are chained (F18, 2026-12-22)
+
+- What: a refresh asked for during a poll runs right after it. Another chat starts at once.
+- Why: dropping it, as before, hid a message you just sent until the next poll.
+- What else: cancelling the poll. That loses its answer and needs an abort on every link.
+
+## The chat page is tested in node, without a DOM library (2026-12-22)
+
+- What: `tests/js/browser.mjs` is a small stand-in for the browser, and every request waits for the test's answer.
+- Why: the bugs were about timing, and here a test decides when each answer arrives. No package to install.
+- What else: jsdom or Playwright. A browser run in CI comes with phase 2.3.
+
+## CI proves its module check first (2026-12-22)
+
+- What: before checking `ui/js`, the job feeds the check a broken module and fails if it is accepted.
+- Why: plain `node --check` accepts broken ES modules on some Node versions, so a green result meant nothing.
+- What else: pinning one Node version. That only hides it until the next update.

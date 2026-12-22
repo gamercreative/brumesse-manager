@@ -57,7 +57,8 @@ show the evidence and propose the change.
     for f in $(git ls-files 'ui/js'); do node --input-type=module --check < "$f" || echo "BAD $f"; done
     swiftc -typecheck app/main.swift        # macOS only
 
-Use exactly that node command: plain `node --check file.js` passes on broken ES modules.
+Use exactly that node command: plain `node --check file.js` can pass on a broken ES module, depending
+on the Node version. CI first proves that its check rejects one.
 
 # Part 1: land and clean
 
@@ -69,56 +70,83 @@ Use exactly that node command: plain `node --check file.js` passes on broken ES 
 
 **Hermes agent** (`hm/chat_agents.py`)
 
-- [ ] **F1** Stop takes 30 s once the event stream is lost: `_poll_run` passes `stop_check=ctx.stopped`
+- [x] **F1** Stop takes 30 s once the event stream is lost: `_poll_run` passes `stop_check=ctx.stopped`
   to `_request_with_retry`, which then returns without asking the gateway. Poll with `_request_json`.
   *Check: the gateway answers `cancelled` right after `/stop`: the turn is `stopped` in under 2 s.*
-- [ ] **F2** If the gateway dies mid-run, or keeps answering 429, 503 or `unknown`, the turn stays
+  Tests: `test_chat_hermes`: `test_stop_after_a_lost_stream_is_quick`.
+- [x] **F2** If the gateway dies mid-run, or keeps answering 429, 503 or `unknown`, the turn stays
   `running` and blocks the queue. New argument `lost_timeout=120.0`: with no usable answer for that
   long, return `interrupted` with the text so far and the error "Lost contact with Hermes. The run may
   still be going on the gateway." Any usable answer resets the clock; `waiting_for_approval` is one.
   *Check: gateway killed, `lost_timeout=1`: `interrupted`, and the next queued turn runs.*
-- [ ] **F3** Ask, Edit and Full do nothing for Hermes. `Agent.modes = MODES`, `HermesAgent.modes = ()`.
+  Tests: `test_chat_hermes`: `test_a_dead_gateway_ends_the_turn_and_frees_the_queue`,
+  `test_unknown_status_counts_as_lost`, `test_busy_answers_count_as_lost`; `test_chat_page`:
+  `test_interrupted_says_why`.
+- [x] **F3** Ask, Edit and Full do nothing for Hermes. `Agent.modes = MODES`, `HermesAgent.modes = ()`.
   A new chat with an agent without modes stores `""` and rejects any other value with "Hermes has no
   modes." The window hides the Mode picker and pill. `chat send` stops defaulting to "edit".
-- [ ] **F4** Qwen Code is offered, then every turn fails. `available()` returns `(False, "Qwen Code chat
+  Tests: `test_chat_http`: `test_hermes_has_no_modes`; `test_chat_hermes`: `test_hermes_rejects_*`,
+  `test_list_agents_*`; `test_chat_page`: `test_no_mode_picker_without_modes`, `test_mode_pill`.
+- [x] **F4** Qwen Code is offered, then every turn fails. `available()` returns `(False, "Qwen Code chat
   isn't built yet.")` until phase 2.1.
+  Tests: `test_chat_hermes`: `test_qwen_unavailable_until_built`.
 
 **Queue** (`hm/chat_worker.py`, `hm/chat_store.py`)
 
-- [ ] **F5** Turning chat off doesn't stop the queue, and `Worker.stop()` lets go of `chat.lock` while a
+- [x] **F5** Turning chat off doesn't stop the queue, and `Worker.stop()` lets go of `chat.lock` while a
   turn still runs. `stop()` means "take no new turn"; the thread releases the lock when it exits;
   `start()` on a draining worker cancels the stop. One `_sync_chat(s)` in `server.py` handles the
   page and the worker for `serve()`, `r_settings` and `_keep_runner_in_sync`.
   *Check: chat off: a queued turn stays `queued`. Stop during a run: a second `Worker.start()` returns
   False until the first thread ends.*
-- [ ] **F6** After a restart a Hermes turn is `interrupted` but the run goes on at the gateway.
+  Tests: `test_chat_worker`: `test_stop_during_a_run_keeps_the_lock_and_takes_no_new_turn`,
+  `test_start_cancels_a_stop_that_is_still_draining`; `test_chat_http`:
+  `test_turning_chat_off_stops_the_queue`.
+- [x] **F6** After a restart a Hermes turn is `interrupted` but the run goes on at the gateway.
   `recover_interrupted` returns the turns; `Agent.recover(turn)` does nothing by default; Hermes sends
   `/stop` once (3 s, errors ignored). The worker thread does this before its first claim.
-- [ ] **F7** "worker not started" is logged every 15 s. Log it once until the state changes.
-- [ ] **F8** An idle poll of a 60-turn chat sends 276 KB. Turns get `rev`, set to MAX(rev)+1 in the same
+  Tests: `test_chat_worker`: `test_recover_runs_before_the_first_claim`; `test_chat_hermes`:
+  `HermesRecoverTest`.
+- [x] **F7** "worker not started" is logged every 15 s. Log it once until the state changes.
+  Tests: `test_chat_worker`: `test_a_held_lock_is_logged_once`.
+- [x] **F8** An idle poll of a 60-turn chat sends 276 KB. Turns get `rev`, set to MAX(rev)+1 in the same
   transaction as every insert or update. The thread route takes `since` and returns only newer turns,
   plus `rev`. `PRAGMA user_version` 0 with tables: add the column and index, set 1.
-- [ ] **F9** More than 500 events load 500 per poll. The route returns `more`; the window keeps fetching.
-- [ ] **F10** A running turn opens SQLite about 43 times a second. `TurnContext.stopped()` asks at most
+  Tests: `test_chat_store`: `test_every_change_to_a_turn_raises_rev`,
+  `test_old_database_is_upgraded`; `test_chat_http`: `test_thread_since_sends_only_what_changed`;
+  `test_chat_page`: `test_only_changes_are_fetched`.
+- [x] **F9** More than 500 events load 500 per poll. The route returns `more`; the window keeps fetching.
+  Tests: `test_chat_http`: `test_thread_says_when_there_are_more_events`; `test_chat_page`:
+  `test_long_threads_load_at_once`.
+- [x] **F10** A running turn opens SQLite about 43 times a second. `TurnContext.stopped()` asks at most
   every 0.5 s and remembers True.
+  Tests: `test_chat_worker`: `test_stopped_asks_the_database_at_most_every_half_second`.
 
 **Settings** (`hm/config.py` and its callers)
 
-- [ ] **F11** Two saves at once lose one of the changes. A re-entrant `config.settings_lock()` (RLock plus
+- [x] **F11** Two saves at once lose one of the changes. A re-entrant `config.settings_lock()` (RLock plus
   `flock` on `<CONFIG_PATH>.lock`) is held around the whole read-change-write.
   *Check: 40 rounds of two threads, and of two processes, changing different keys: 0 lost.*
-- [ ] **F12** A fresh clone starts with old settings from git history. Use them only when this machine is in
+  Tests: `test_config`: `test_two_threads_never_lose_a_change`,
+  `test_two_processes_never_lose_a_change`, `test_every_caller_holds_the_lock_from_read_to_write`;
+  `test_chat_http`: `test_saving_settings_keeps_a_save_that_lands_in_between`.
+- [x] **F12** A fresh clone starts with old settings from git history. Use them only when this machine is in
   that file's `machines`. *Check: a clone on an unknown host: `settings()` equals `DEFAULTS`.*
-- [ ] **F13** Importing `hm.server` writes a config file into HOME, and so does the test suite. Nothing reads
+  Tests: `test_config`: `test_git_history_of_other_machines_is_ignored`.
+- [x] **F13** Importing `hm.server` writes a config file into HOME, and so does the test suite. Nothing reads
   or writes settings at import. The tests isolate HOME before `hm` is imported.
   *Check: run the suite with an empty HOME and no XDG_*: no file in it.*
+  Tests: `test_chat_http`: `test_importing_the_server_uses_no_settings`.
 
 **Server and links** (`hm/server.py`, `hm/remote.py`)
 
-- [ ] **F14** Bad input gives a 500 or a dropped connection: a JSON body that isn't an object,
+- [x] **F14** Bad input gives a 500 or a dropped connection: a JSON body that isn't an object,
   `/api/logs?lines=abc`, a bad Content-Length on `/api/link/*`. Answer 400 with a short message.
-- [ ] **F15** `runner_bind = "lan"` is documented but looks up a host called "lan". Map it to `P.lan_ip()`,
+  Tests: `test_chat_http`: `test_bad_input_gets_a_400`,
+  `test_bad_content_length_through_a_link_gets_a_400`.
+- [x] **F15** `runner_bind = "lan"` is documented but looks up a host called "lan". Map it to `P.lan_ip()`,
   with "waiting for a network address" while there is none. The 15 s sync follows an address change.
+  Tests: `test_runner_bind`: `test_lan_*`, `test_changing_bind_to_lan_closes_other_listeners`.
 - [ ] **F16** No Content-Security-Policy. HTML responses get `default-src 'self'; style-src 'self'
   'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`.
   Every response gets `X-Content-Type-Options: nosniff`.
@@ -128,15 +156,20 @@ Use exactly that node command: plain `node --check file.js` passes on broken ES 
 
 **Chat page** (`ui/js/pages/chat.js`)
 
-- [ ] **F17** Text typed while a message is being sent is erased. Clear the box only if it still holds
+- [x] **F17** Text typed while a message is being sent is erased. Clear the box only if it still holds
   exactly what was sent.
-- [ ] **F18** Picking another chat during a poll leaves the page empty for about 6 s. Tie the in-flight flag
+  Tests: `test_chat_page`: `test_typing_while_sending`.
+- [x] **F18** Picking another chat during a poll leaves the page empty for about 6 s. Tie the in-flight flag
   to `threadEpoch`, so a new chat loads at once.
-- [ ] **F19** The message box has no accessible name. Add an `aria-label`.
+  Tests: `test_chat_page`: `test_switching_during_a_poll`,
+  `test_a_refresh_during_a_poll_is_not_lost`.
+- [x] **F19** The message box has no accessible name. Add an `aria-label`.
+  Line: `<textarea id="chatInput" aria-label="Message" ...>` in `ui/js/pages/chat.js`.
 
 **Build**
 
-- [ ] **F20** `build-app.sh` hard-codes version 2.1. Read `VERSION` from `hm/__init__.py`.
+- [x] **F20** `build-app.sh` hard-codes version 2.1. Read `VERSION` from `hm/__init__.py`.
+  Line: `VERSION="$(sed -n ... "$DIR/hm/__init__.py")"` in `build-app.sh`.
 
 ## Frozen interfaces
 
@@ -188,7 +221,7 @@ Order: S1, S2, S3, S4 and S6 side by side, then `server.py`, then S5.
 - [ ] **1.3** CI on every push and pull request, `contents: read`, no secrets. Linux with Python 3.9 and
   3.14: unit tests and the node check. macOS with `/usr/bin/python3`: unit tests and the Swift type
   check. Green on `land/chat` before merging.
-- [ ] **1.4** Try it for real: temporary folders, `BRUMESSE_TEST_ECHO=1`, `chat on`, `serve --port 18799`.
+- [x] **1.4** Try it for real: temporary folders, `BRUMESSE_TEST_ECHO=1`, `chat on`, `serve --port 18799`.
   Every page opens without a console error; send, stop, queue two, reload mid-turn, type while
   sending, switch chats during a turn, `<img src=x onerror=alert(1)>` shows as text. Then link two
   instances on loopback ports and repeat send and stop through the link.
@@ -240,7 +273,8 @@ and stop.
   update path for the Pro.
 - [ ] **2.3 A window that feels finished** (`work/window`). Pure logic in `ui/js/lib/`, tested with `node --test`.
   A Playwright smoke test installed by CI only. Notifications and a menu-bar badge on macOS. Code
-  blocks in my own messages, a copy button, rename and search. `chat export --since DATE` as JSON
+  blocks in my own messages, a copy button, rename and search. Two queued messages in one chat both
+  say "1st in line": show the place of the message, not of the chat. `chat export --since DATE` as JSON
   lines, local only.
 - [ ] **2.4 Safe links** (`work/links`, version 2.7). `docs/adr/0001-links.md` first, for review. One key per linked
   device with `may` = view, engine, chat; the device id is signed; the old shared key gets view and
@@ -257,7 +291,12 @@ and stop.
 - 2026-12-22, step 1.0: the starting state checks out. On macOS with only HOME isolated, `main` passes 94 of
   94 and `feature/chat` 122 of 122. With `XDG_*` set, as the check command does, both failed
   `test_paths_follow_xdg`, because the test read the caller's XDG folders. The Linux numbers wait for CI.
-- 2026-12-22, step 1.0: the push waits. The SSH key has a passphrase and isn't loaded in the agent.
+- 2026-12-22, step 1.0: the push of `land/chat` waits for access to GitHub from this session.
 - 2026-12-22, F13 (tests): `tests/__init__.py` gives the suite its own HOME before `hm` is imported. 122 of
   122 with the check command, and no file left in HOME. The import in `server.py` is still to do.
 - 2026-12-22, F16: on hold, see the box above.
+- 2026-12-22, S1 to S6 and `server.py`: F1 to F15 and F17 to F20 are in, one commit per topic, and every commit
+  passes the suite by itself. 190 tests on macOS with Python 3.9 and 3.13. Found on the way and fixed: opening
+  `chat.db` beside SQLite dropped its locks, and "Try again" sent a failed message to whichever chat was open.
+- 2026-12-22, step 1.4: done with the echo agent on ports 18799 and 18800. An idle poll of a 60-turn chat went from
+  286 KB to 364 bytes. Another chat opens in 11 ms while a slow poll is out. Open the pages again once F16 is in.
