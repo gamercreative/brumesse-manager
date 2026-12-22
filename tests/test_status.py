@@ -1,11 +1,13 @@
 """The status payload: what the window shows, and what a linked machine may see."""
+import io
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from unittest import mock
 
 import tests  # noqa: F401  (a temporary HOME, before hm is imported)
-from hm import hermes, ollama, paths, registry, server, status  # noqa: F401  (server registers every card)
+from hm import chat_store, hermes, ollama, paths, registry, server, status  # noqa: F401  (server registers every card)
 from hm.platform.darwin import Darwin
 from tests.fakes import FakeRun, fixture, patched_platform, patched_run, temp_config
 
@@ -33,6 +35,7 @@ def no_ollama(*a, **k):
 class StatusTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.db = os.path.join(self.tmp.name, "chat.db")
         self._saved_components = list(registry.COMPONENTS)
         self._platform = patched_platform(Darwin())
         self._platform.__enter__()
@@ -51,8 +54,8 @@ class StatusTest(unittest.TestCase):
         self._platform.__exit__(None, None, None)
         self.tmp.cleanup()
 
-    def payload(self, remote_view):
-        with temp_config({"defaults": {}, "machines": {}}), patched_run(FakeRun(DARWIN)) as fake:
+    def payload(self, remote_view, cfg=None):
+        with temp_config(cfg or {"defaults": {}, "machines": {}}), patched_run(FakeRun(DARWIN)) as fake:
             return status.status(remote_view=remote_view), fake
 
     def test_local_payload(self):
@@ -76,6 +79,23 @@ class StatusTest(unittest.TestCase):
         self.assertNotIn("desktop", {c["key"] for c in st["cards"]})
         self.assertTrue(all(a in st["caps"] for a in ("start:llama", "stop:ollama")))
         self.assertNotIn("gpu", st["caps"])
+
+    def test_chat_turns_follow_the_chat_switches(self):
+        cid = chat_store.create_chat("hermes", None, "", db_path=self.db)["id"]
+        turn = chat_store.add_turn(cid, "secret plan", "k", db_path=self.db)["id"]
+        want = [{"id": turn, "chat_id": cid, "title": "secret plan", "status": "queued"}]
+        for enabled, remote_on, local, linked in ((False, True, None, None), (True, False, want, None), (True, True, want, want)):
+            cfg = {"defaults": {"chat_enabled": enabled, "chat_remote": remote_on}, "machines": {}}
+            with mock.patch.object(paths, "CHAT_DB", self.db):
+                self.assertEqual(self.payload(False, cfg)[0].get("chat_turns"), local, cfg)
+                self.assertEqual(self.payload(True, cfg)[0].get("chat_turns"), linked, cfg)
+
+    def test_a_broken_chat_database_does_not_break_the_payload(self):
+        with open(self.db, "w") as f:
+            f.write("this is not a database, " * 50)
+        with mock.patch.object(paths, "CHAT_DB", self.db), redirect_stderr(io.StringIO()):
+            st, _ = self.payload(False, {"defaults": {"chat_enabled": True}, "machines": {}})
+        self.assertNotIn("chat_turns", st)
 
     def test_a_broken_card_does_not_break_the_payload(self):
         from hm import registry

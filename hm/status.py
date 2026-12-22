@@ -1,8 +1,10 @@
 """Everything the window shows on every refresh, in one payload."""
+import sqlite3
+import sys
 import threading
 import time
 
-from . import VERSION, engines, hermes, lifecycle, llama, ollama, registry, remote, system
+from . import VERSION, chat_store, engines, hermes, lifecycle, llama, ollama, registry, remote, system
 from .config import machine_name, settings
 from .jobs import JOB
 from .platform import P
@@ -87,6 +89,11 @@ def _status(remote_view=False):
         "engine_conflict": engines.conflict(loaded, ll, mem["total_mb"]),
         "job": JOB.snapshot(),
     }
+    if s.get("chat_enabled") and (not remote_view or s.get("chat_remote")):  # the same guard as the chat routes
+        try:
+            out["chat_turns"] = chat_store.attention()
+        except sqlite3.Error as e:  # a chat database in trouble must not break the window
+            print("Brumesse: can't read the chats: %s" % e, file=sys.stderr, flush=True)
     if not remote_view:
         out.update({
             "drift": drift(s, version, model_loaded),

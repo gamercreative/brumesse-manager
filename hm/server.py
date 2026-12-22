@@ -468,6 +468,33 @@ def r_chat_send(req):
     return {"turn": turn}
 
 
+@route("GET", "/api/chat/search", remote_ok=True)
+def r_chat_search(req):
+    _, err = _chat_guard(req)
+    if err:
+        return err
+    try:
+        return {"found": chat_store.search_chats(req.q("q"))}
+    except ValueError as e:
+        return 400, {"error": str(e)}
+
+
+@route("POST", "/api/chat/rename", remote_ok=True)
+def r_chat_rename(req):
+    _, err = _chat_guard(req)
+    if err:
+        return err
+    cid = str(req.body.get("id") or "").strip()
+    if not cid:
+        return 400, {"error": "missing id"}
+    try:
+        return {"title": chat_store.rename_chat(cid, req.body.get("title"))}
+    except LookupError as e:
+        return 404, {"error": str(e)}
+    except ValueError as e:
+        return 400, {"error": str(e)}
+
+
 @route("POST", "/api/chat/stop", remote_ok=True)
 def r_chat_stop(req):
     _, err = _chat_guard(req)

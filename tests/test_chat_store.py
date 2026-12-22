@@ -205,6 +205,54 @@ class ChatStoreTest(unittest.TestCase):
         discarded = chat_store.discard_chat(c["id"], db_path=self.db)
         self.assertEqual(discarded["state"], "discarded")
 
+    def _chat(self, *prompts):
+        cid = chat_store.create_chat("echo", None, "", db_path=self.db)["id"]
+        return cid, [chat_store.add_turn(cid, p, chat_store.new_id(), db_path=self.db)["id"] for p in prompts]
+
+    def test_rename_keeps_the_order_and_survives_the_next_message(self):
+        a, _ = self._chat("first")
+        b, _ = self._chat("second")
+        self.assertEqual(chat_store.rename_chat(a, " My \n title ", db_path=self.db), "My title")
+        self.assertEqual([c["id"] for c in chat_store.list_chats(db_path=self.db)], [b, a])
+        chat_store.add_turn(a, "more", "k-more", db_path=self.db)
+        self.assertEqual(chat_store.get_chat(a, db_path=self.db)["title"], "My title")
+        for bad in ("", "   ", "x" * 101, None, 5):
+            with self.assertRaises(ValueError):
+                chat_store.rename_chat(a, bad, db_path=self.db)
+        with self.assertRaises(LookupError):
+            chat_store.rename_chat("nope", "x", db_path=self.db)
+
+    def test_search_looks_in_titles_messages_and_answers(self):
+        cid, (t1, t2) = self._chat("Tell me about the CAFÉ", "and 100% of_it")
+        other, _ = self._chat("something else")
+        chat_store.finish_turn(t2, "done", answer="long " * 30 + "The straße\nis here " + "tail " * 30, db_path=self.db)
+        chat_store.rename_chat(cid, "Paris", db_path=self.db)
+
+        def search(q):
+            return [(f["id"], f["snippet"]) for f in chat_store.search_chats(q, db_path=self.db)]
+        self.assertEqual(search("paris"), [(cid, "")])
+        self.assertEqual(search("café"), [(cid, "Tell me about the CAFÉ")])
+        self.assertEqual(search("0% of_"), [(cid, "and 100% of_it")])
+        self.assertEqual(search("%"), [(cid, "and 100% of_it")])  # not a wildcard
+        self.assertEqual([hit for hit, _ in search("STRASSE")], [cid])
+        (hit, snippet), = search("is here")
+        self.assertTrue(snippet.startswith("…") and snippet.endswith("…") and "straße is here" in snippet, snippet)
+        self.assertEqual(search("nowhere"), [])
+        chat_store.stop_turn(t1, db_path=self.db)
+        chat_store.discard_chat(cid, db_path=self.db)
+        self.assertEqual(search("paris"), [])
+
+    def test_attention_lists_active_and_ended_turns(self):
+        cid, (t1, t2) = self._chat("one", "two")
+        chat_store.claim_next_turn(db_path=self.db)
+        chat_store.set_turn_approval(t1, {"request_id": "r"}, db_path=self.db)
+
+        def seen():
+            return [(t["id"], t["title"], t["status"]) for t in chat_store.attention(db_path=self.db)]
+        self.assertEqual(seen(), [(t1, "one", "waiting_approval"), (t2, "one", "queued")])
+        chat_store.finish_turn(t1, "done", answer="x", db_path=self.db)
+        self.assertEqual(seen(), [(t2, "one", "queued"), (t1, "one", "done")])
+
     def test_every_change_to_a_turn_raises_rev(self):
         c = chat_store.create_chat("echo", None, "edit", db_path=self.db)
         t = chat_store.add_turn(c["id"], "one", "k1", db_path=self.db)
