@@ -63,7 +63,7 @@ on the Node version. CI first proves that its check rejects one.
 # Part 1: land and clean
 
 - [x] **1.0** Verify the starting state (GitHub, branches, tests)
-- [ ] **1.0** Push `land/chat` as a backup
+- [x] **1.0** Push `land/chat` as a backup
 - [x] **1.0** Commit `docs/CHAT_SPEC.md` and this file
 
 ## 1.1 The fixes
@@ -220,9 +220,10 @@ Order: S1, S2, S3, S4 and S6 side by side, then `server.py`, then S5.
 
 ## 1.3 to 1.6
 
-- [ ] **1.3** CI on every push and pull request, `contents: read`, no secrets. Linux with Python 3.9 and
+- [x] **1.3** CI on every push and pull request, `contents: read`, no secrets. Linux with Python 3.9 and
   3.14: unit tests and the node check. macOS with `/usr/bin/python3`: unit tests and the Swift type
   check. Green on `land/chat` before merging.
+  Python 3.9 is tested on Ubuntu 24.04: `ubuntu-latest` is 26.04, which has no ready-made Python 3.9.
 - [x] **1.4** Try it for real: temporary folders, `BRUMESSE_TEST_ECHO=1`, `chat on`, `serve --port 18799`.
   Every page opens without a console error; send, stop, queue two, reload mid-turn, type while
   sending, switch chats during a turn, `<img src=x onerror=alert(1)>` shows as text. Then link two
@@ -315,3 +316,5 @@ and stop.
   listener in `main.js` instead. Tried in a copy: all 11 pages open and the policy blocks nothing.
 - 2026-12-22, F16 is in, with the `submit` listener as proposed and approved. 195 tests. `land/chat` is pushed over
   HTTPS with the `gh` login, because the SSH key is locked.
+- 2026-12-22, step 1.3: the first run was red. `ubuntu-latest` is Ubuntu 26.04 now, and `setup-python` has no Python 3.9
+  for it, so that job runs on 24.04. All 195 tests pass on Linux with 3.9 and 3.14 and on macOS with `/usr/bin/python3`.
