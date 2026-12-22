@@ -39,6 +39,13 @@ Choices that had a real alternative, oldest first. Three lines each: what, why, 
 - Why: the bugs were about timing, and here a test decides when each answer arrives. No package to install.
 - What else: jsdom or Playwright. A browser run in CI comes with phase 2.3.
 
+## Every page gets a new `#view` element (2026-12-22)
+
+- What: `showPage` swaps `#view` for an empty copy before it mounts a page.
+- Why: pages add listeners to that element. They piled up, so a page opened twice ran every click twice, and one
+  click got past "click again to confirm".
+- What else: every page removes its own listeners when it closes. That is eight places to forget it.
+
 ## CI proves its module check first (2026-12-22)
 
 - What: before checking `ui/js`, the job feeds the check a broken module and fails if it is accepted.

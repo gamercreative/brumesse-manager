@@ -274,7 +274,8 @@ and stop.
 - [ ] **2.3 A window that feels finished** (`work/window`). Pure logic in `ui/js/lib/`, tested with `node --test`.
   A Playwright smoke test installed by CI only. Notifications and a menu-bar badge on macOS. Code
   blocks in my own messages, a copy button, rename and search. Two queued messages in one chat both
-  say "1st in line": show the place of the message, not of the chat. `chat export --since DATE` as JSON
+  say "1st in line": show the place of the message, not of the chat. On Devices the "New key"
+  button runs out of its panel in a 1200 px window. `chat export --since DATE` as JSON
   lines, local only.
 - [ ] **2.4 Safe links** (`work/links`, version 2.7). `docs/adr/0001-links.md` first, for review. One key per linked
   device with `may` = view, engine, chat; the device id is signed; the old shared key gets view and
@@ -300,3 +301,9 @@ and stop.
   `chat.db` beside SQLite dropped its locks, and "Try again" sent a failed message to whichever chat was open.
 - 2026-12-22, step 1.4: done with the echo agent on ports 18799 and 18800. An idle poll of a 60-turn chat went from
   286 KB to 364 bytes. Another chat opens in 11 ms while a slow poll is out. Open the pages again once F16 is in.
+- 2026-12-22, found in the browser while trying F16, and older than the chat: pages added their listeners to one shared
+  element, so on a page opened twice one click counted twice. "New key", "Remove" and the benchmark deletes ran without
+  their second click. Fixed in `showPage`. Test: `test_window_shell`: `test_one_click_counts_once`.
+- 2026-12-22, F16 waits for a decision: the window does have inline handlers, `onsubmit="return false"` on three forms.
+  The policy blocks them, and Enter in the link form then puts the pairing key into the address. Proposed: one `submit`
+  listener in `main.js` instead. Tried in a copy: all 11 pages open and the policy blocks nothing.

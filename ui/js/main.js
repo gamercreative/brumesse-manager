@@ -203,9 +203,10 @@ function showPage(id) {
   store.set("page", page.id);
   if (location.hash !== "#" + page.id) history.replaceState(null, "", "#" + page.id);
   $$("#nav [data-page]").forEach((b) => b.classList.toggle("sel", b.dataset.page === page.id));
-  const view = $("#view");
-  view.innerHTML = "";
-  view.scrollTop = 0;
+  // A new element for every page, so the last page's listeners go away with the old one. With one element
+  // for all, a page opened twice ran each click twice, and one click got past "click again to confirm".
+  const view = $("#view").cloneNode(false);
+  $("#view").replaceWith(view);
   page.mount(view);
   renderChrome();
   if (page.update && statusFor(page)) page.update(statusFor(page));

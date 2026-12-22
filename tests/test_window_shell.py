@@ -1,0 +1,14 @@
+"""The window shell (ui/js/main.js) run in node with a small stand-in for the browser."""
+import unittest
+
+import tests  # noqa: F401  (a temporary HOME, before hm is imported)
+from tests.node_page import NODE, NodePageTest
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class WindowShellTest(NodePageTest):
+    script = "shell.mjs"
+    module = "main.js"
+
+    def test_one_click_counts_once(self):
+        self.scenario("one_click_counts_once")

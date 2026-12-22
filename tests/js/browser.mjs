@@ -15,7 +15,13 @@ export class El {
   appendChild(el) { this.children.push(el); return el; }
   addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
   fire(type, event) { (this.listeners[type] || []).forEach((fn) => fn(event)); }
-  querySelector(sel) { return (this.known[sel] = this.known[sel] || new El(sel)); }
+  querySelector(sel) {
+    if (!this.known[sel]) { const el = new El(sel); el.spot = [this, sel]; this.known[sel] = el; }
+    return this.known[sel];
+  }
+  querySelectorAll() { return []; }
+  cloneNode() { return new El(this.tag); }  // without the listeners, as in a browser
+  replaceWith(el) { const [owner, sel] = this.spot; owner.known[sel] = el; el.spot = [owner, sel]; }
   focus() {}
   remove() {}
 }
@@ -31,6 +37,10 @@ Object.assign(globalThis, {
   localStorage: { kept: {}, getItem(k) { return k in this.kept ? this.kept[k] : null; }, setItem(k, v) { this.kept[k] = v; } },
   setTimeout: (fn, ms) => { timers.set(++timerId, fn); return timerId; },
   clearTimeout: (id) => timers.delete(id),
+  location: { search: "", hash: "", reload() {} },
+  history: { replaceState() {} },
+  setInterval: () => 0,  // nothing polls by itself in a scenario
+  clearInterval() {},
   fetch: (url, init = {}) => new Promise((resolve) => {
     const r = { url, method: init.method || "GET", body: init.body && JSON.parse(init.body), answered: false };
     r.answer = (data, status = 200) => { r.answered = true; resolve({ ok: status < 400, status, statusText: "", json: async () => data }); return settle(); };
