@@ -370,7 +370,7 @@ def recover_interrupted(db_path=None):
         for tid in ids:
             conn.execute(
                 "UPDATE turns SET status = 'interrupted', approval = NULL, finished = ?, "
-                "error = COALESCE(error, 'Interrupted by restart'), rev = %s "
+                "error = COALESCE(error, 'Brumesse restarted during this turn.'), rev = %s "
                 "WHERE id = ?" % _NEXT_REV,
                 (now, tid),
             )
