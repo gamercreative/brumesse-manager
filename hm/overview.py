@@ -3,7 +3,7 @@
 Everything here is data for the generic renderers (ui/js/panels/); the same page works for a
 linked machine, which simply doesn't send the panels marked remote=False.
 """
-from . import lifecycle, processes, status
+from . import health, lifecycle, processes, status, watchdog
 from .platform import P
 from .registry import action, page, panel
 
@@ -38,7 +38,7 @@ def engines(s, remote):
 
 @panel("overview", "alerts", "actions", "", 20, refresh=2)
 def alerts(s, remote):
-    st, items = status.recent(remote), []
+    st, items = status.recent(remote), health.alert_items()
     if st["engine_conflict"]:
         items.append({"title": "Two engines hold a model", "text": st["engine_conflict"], "tone": "warn",
                       "buttons": [{"action": "stop:llama", "label": "Stop llama.cpp"},
@@ -95,19 +95,24 @@ def awake(s, remote):
 
 @panel("overview", "startup", "stats", "Startup and watchdog", 50, remote=False, refresh=5)
 def startup(s, remote):
-    login, w = lifecycle.login_state(), status.recent(remote)["llama"].get("watchdog") or {}
+    login = lifecycle.login_state()
     if login.get("supported") is False:
         at_login = {"value": "not available here"}
     else:
         at_login = {"value": "on" if login["enabled"] else "off", "tone": "ok" if login["enabled"] else ""}
+    watched = [w for w in watchdog.status(s) if w["tone"]]
+    trouble = [w for w in watched if w["tone"] != "ok"]
     if not s.get("watchdog"):
         dog = {"value": "off"}
-    elif w.get("gave_up"):
-        dog = {"value": "gave up after crashes", "tone": "bad"}
+    elif trouble:
+        dog = {"value": "%s: %s" % (trouble[0]["label"], trouble[0]["state"]), "tone": trouble[0]["tone"]}
+    elif watched:
+        dog = {"value": "watching " + ", ".join(w["label"] for w in watched), "tone": "ok"}
     else:
-        dog = {"value": "watching llama.cpp", "tone": "ok"}
-    if w.get("restarts"):
-        dog["hint"] = "%d restart%s in the last hour" % (w["restarts"], "s" if w["restarts"] > 1 else "")
+        dog = {"value": "on, nothing to watch yet"}
+    restarts = sum(w["restarts"] for w in watched)
+    if restarts:
+        dog["hint"] = "%d restart%s in the last 24 hours" % (restarts, "s" if restarts > 1 else "")
     return {"items": [dict(at_login, label="Open at login"),
                       {"label": "At launch", "value": "runs Start all (%s)" % ", ".join(s.get("start_all") or [])
                        if s.get("start_all_on_launch") else "nothing"},

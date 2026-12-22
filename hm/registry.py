@@ -76,7 +76,7 @@ def component(key, label, order, scope="engine", icon=None, needs=None):
 # ---------------------------------------------------------------- pages and panels (the manifest)
 
 API_VERSION = 1
-PANEL_TYPES = ("meter", "stats", "cards", "table", "form", "log", "actions")
+PANEL_TYPES = ("meter", "stats", "cards", "table", "form", "log", "actions", "chart")
 ID = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")  # page and panel ids: they end up in URLs and attributes
 PAGES = {}
 PANELS = []

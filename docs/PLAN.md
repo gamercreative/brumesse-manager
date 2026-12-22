@@ -287,6 +287,13 @@ and stop.
   and is checked before anything is sent, with no fallback to plain HTTP. Must pass: revoked key 401;
   view-only starting a model 403; no chat right on any chat route 403; swapped id 401; replay 401;
   wrong fingerprint, no request sent.
+- [ ] **2.6 Health** (built before 2.5, on akram's order of 2026-12-22). Hang detection; the same care for
+  Ollama and the Hermes gateway; a week of temperature, memory and swap with graphs; alerts; rules from
+  a fixed list. Contract: "Health" in `docs/ARCHITECTURE.md`. Must pass: a paused server is replaced; a
+  loading one, a stopped one and one started elsewhere are left alone; restarts that don't last end in
+  one alert; a rule stops the models once per episode. On a real Mac: pause llama.cpp with
+  `kill -STOP <pid>`, one notification arrives, the graph fills. Tests: `test_watchdog`, `test_health`,
+  `test_chart_panel`.
 - [ ] **2.5 Ready for other people** (`work/open`). LICENSE, CONTRIBUTING, issue template, a short README with one
   screenshot (fake machine names), long parts moved to `docs/`. A stranger test on Linux and macOS with
   nothing installed. Release v2.7.
@@ -321,3 +328,6 @@ and stop.
 - 2026-12-22, step 1.5: `land/chat` is merged as 329c5bf and CI is green there. The 12 old branches and `land/chat` are
   deleted, `v2.5.1` is tagged and pushed, and the repo description, topics and "delete branch on merge" are set.
   A fresh clone starts, equals `DEFAULTS` and shows no Chat page. Next: 1.6, with Brumesse closed.
+- 2026-12-22, step 2.6: built and tested on Linux without a real model, Ollama, Hermes or Mac sensors. Found on the
+  way and fixed: one failed restart ended the watchdog without a word, and a force-killed llama-server could still
+  hold its port when the new one started.

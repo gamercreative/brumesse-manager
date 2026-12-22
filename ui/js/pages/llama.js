@@ -87,7 +87,7 @@ function serverPanel() {
     return `<div class="panel-head"><h2>Server</h2><div class="spacer"></div><span class="pill">stopped</span></div>
       <dl class="kv"><dt>Starts with preset</dt><dd><b>${esc(s.preset || "none yet")}</b></dd>
         <dt>Program</dt><dd><code>${esc(s.binary || "")}</code></dd>
-        ${w.gave_up ? '<dt>Watchdog</dt><dd><span class="pill bad">gave up after repeated crashes; check the llama log</span></dd>' : ""}</dl>
+        ${w.gave_up ? '<dt>Watchdog</dt><dd><span class="pill bad">gave up after repeated failures; check the llama log</span></dd>' : ""}</dl>
       <div class="btns" style="margin-top:12px">${s.preset ? actionBtn("start:llama", "Start", "primary", "play") : ""}</div>`;
   }
   const ready = s.health === "ready", st = s.stats || {};

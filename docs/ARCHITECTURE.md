@@ -11,9 +11,9 @@ Imports point down only. A module may import anything in a lower layer, never a 
 |---|---|---|
 | 0 base | `util` | run commands, HTTP, JSON files |
 | 1 platform | `platform/` (`base`, `darwin`, `linux`) | everything that differs per OS |
-| 2 plumbing | `paths`, `config`, `jobs`, `registry` | file locations, settings layers, actions/cards/panels |
-| 3 engines | `system`, `gguf`, `ollama`, `llama`, `hermes`, `fans`/`smc` (Mac) | one module per thing Brumesse runs |
-| 4 rules | `engines`, `library`, `lifecycle`, `remote`, `clients`, `processes`, `bench`, `chat_store`, `chat_agents`, `chat_worker` | built on the engines |
+| 2 plumbing | `paths`, `config`, `jobs`, `registry`, `supervise` | file locations, settings layers, actions/cards/panels, which services you asked for |
+| 3 engines | `system`, `gguf`, `ollama`, `llama`, `hermes`, `fans`/`smc` (Mac), `sensors` | one module per thing Brumesse runs |
+| 4 rules | `engines`, `library`, `lifecycle`, `remote`, `clients`, `processes`, `bench`, `chat_store`, `chat_agents`, `chat_worker`, `watchdog`, `health_store`, `alerts`, `rules`, `health` | built on the engines |
 | 5 surface | `status`, `manifest`, `server`, `cli` | what the window and the terminal call |
 | 6 UI | `ui/` | draws data from layer 5, local or linked |
 
@@ -35,6 +35,9 @@ Imports point down only. A module may import anything in a lower layer, never a 
 | `paths` | `config`, `state`, `logs`, `legacy_state` folders |
 | `service(name, verb, env=None, log=print)` | start/stop/restart a service this OS runs for us (`ollama`, `hermes-desktop`) |
 | `service_state(name)` | `{installed, running, pid}` (`ollama`, `hermes-gateway`, `hermes-desktop`) |
+| `service_failed(name)` | of a service that is down: `True` it crashed, `False` it was stopped cleanly, `None` the OS is still restarting it or doesn't say |
+| `temperatures()` | `[{group, c}]` from the OS (Linux: `/sys/class/hwmon`; Macs use `fans`/`smc`) |
+| `notify(title, text)` | a notification, when `notify` is in `features` |
 | `service_env(name, keys)` / `set_service_env(name, env, log)` | environment the service starts with (launchctl / systemd drop-in) |
 | `read_log(source, lines)`, `service_log_find(name, needle)` | text of a log that may live in a file or in the journal; the first line of a service's log containing `needle` |
 | `spawn(unit, argv, log_path)` | start a detached server that survives a Brumesse restart; returns its pid |
@@ -77,7 +80,7 @@ card, button, CLI command and remote capability all disappear together.
   entry; `@registry.panel(page, id, type, title, order, refresh=, remote=, save=, needs=)` on a
   function `data(settings, remote) -> dict` adds a panel. `GET /api/panel?id=<id>` serves the
   data (`null` hides the panel for now). Ids are lowercase `[a-z0-9_-]`, checked when registered.
-- **Types**: `meter`, `stats`, `cards`, `table`, `form`, `log`, `actions`
+- **Types**: `meter`, `stats`, `cards`, `table`, `form`, `log`, `actions`, `chart`
   (`registry.PANEL_TYPES`; each has one renderer in `ui/js/panels/`, data shapes at the top of
   each file). A panel's buttons name actions (`{"action": "stop:llama"}`), actions with an
   argument (`{"do": "proc:kill", "arg": "4242"}`) or pages (`{"page": "settings"}`); the
@@ -89,7 +92,7 @@ card, button, CLI command and remote capability all disappear together.
   machine's local pages (Clients, Devices); rebuilds it on every switch, without a reload;
   refetches a machine's manifest on switch and when its version changes; waits at most 1.5 s
   for it, so an offline machine never freezes the switch. It escapes every string, only draws
-  the seven types, only draws icons from `ICONS` in `core.js` (anything else becomes a cube),
+  the eight types, only draws icons from `ICONS` in `core.js` (anything else becomes a cube),
   and drops pages whose id doesn't pass the same check as the server's. An unknown panel type
   or custom page shows "needs a newer Brumesse in this window". A machine without a manifest
   (2.4 and older) gets the fixed pages it always had, and Settings stays this machine's.
@@ -118,6 +121,23 @@ card, button, CLI command and remote capability all disappear together.
   whitelisted `OLLAMA_*` values into Ollama's drop-in, and a sudoers rule that allows exactly
   that helper and `systemctl start|stop|restart ollama`. No password is ever stored.
 - **Linked machines send data, never HTML or JavaScript.**
+
+## Health (watchdog, history, alerts, rules)
+
+- **Two loops.** `watchdog.tick()` every 10 s and `health.tick()` every 30 s, each in its own thread,
+  so a slow sensor never delays a restart. All restarts go through `JOB`, like a button: one at a time,
+  visible in the activity panel. While a job runs the watchdog looks at nothing.
+- **Wanted, not running.** A service is watched from the moment Brumesse started it (`want`) until you
+  stop it. A clean stop outside Brumesse counts as yours: `P.service_failed()` tells it from a crash.
+- **Silence, not slowness.** Any HTTP answer means alive; 503 (loading) and a growing llama log mean
+  busy. Only no answer at all, 6 looks in a row (gateway: 12), is a hang. The gateway is judged only
+  after its optional API server answered once from the same process.
+- **Giving up.** 3 restarts without 10 healthy minutes in between. "3 in 10 minutes" would never be
+  reached by a big model that needs minutes to load each time.
+- **Alerts** have a key: one problem is one alert and one notification. A limit has a margin on the
+  way back, so a value that hovers around it doesn't alert twice.
+- **Rules** are data: a condition and an action from fixed lists in `rules.py`. A linked machine can
+  see them and can dismiss alerts, but can't add or change a rule.
 
 ## Where I disagree with the plan, and other decisions
 

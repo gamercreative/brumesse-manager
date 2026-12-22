@@ -44,6 +44,11 @@ DEFAULTS = {
     "start_all": ["ollama", "model", "gateway"],
     "start_all_on_launch": False,
     "watchdog": True,
+    # health: alert when hotter than this (°C) for 5 minutes, or with less free disk (GB); 0: no alert
+    "alert_temp": 95,
+    "alert_disk_gb": 10,
+    "notify": True,  # also as a notification of the OS, where it has them
+    "rules": [],     # "when this, do that": see rules.py
     # linking machines: this one answers a configurator (the Air) on runner_bind:runner_port when enabled
     "runner_enabled": False,
     "runner_port": 8766,

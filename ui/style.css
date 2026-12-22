@@ -413,6 +413,26 @@ tr.err td { color: var(--text-2); }
 .slider input[type=range] { flex: 1; accent-color: var(--accent); }
 .trend .lchart { width: 100%; }
 
+/* ---------------------------------------------------------------- lines over time (panels/chart.js) */
+
+.tline-tabs { margin-bottom: 10px; }
+.tline { outline: none; }
+.tline:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+.tline-plot { position: relative; height: 150px; margin: 8px 8px 24px 36px; }
+.tline-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.tline-plot path { fill: none; vector-effect: non-scaling-stroke; }
+.tline-plot .grid { stroke: var(--grid); stroke-width: 1; }
+.tline-plot .limit { stroke: var(--bad); stroke-width: 1; }
+.tline-plot .ln { stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ytick, .xtick, .limit-text { position: absolute; font-size: 11px; line-height: 1; color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ytick { right: calc(100% + 8px); transform: translateY(-50%); }
+.xtick { top: calc(100% + 9px); transform: translateX(-50%); }
+.limit-text { left: 4px; transform: translateY(-14px); }
+.tline .cross { position: absolute; top: 0; bottom: 0; width: 1px; height: auto; border-radius: 0; background: var(--ink-2); pointer-events: none; }
+.tline .tip { top: 4px; min-width: 110px; }
+.tline .cross[hidden], .tline .tip[hidden] { display: none; }
+.tline .legend b { color: var(--ink); }
+
 /* ---------------------------------------------------------------- activity + toasts */
 
 .activity {

@@ -16,6 +16,8 @@ LEGACY_CONFIG_PATH = os.path.join(PROJECT_DIR, "config.json")  # where settings 
 # Per-machine state: never shared (keys, which preset runs, benchmark history).
 STATE_DIR = P.paths["state"]
 LLAMA_STATE = os.path.join(STATE_DIR, "llama.json")
+SERVICES_STATE = os.path.join(STATE_DIR, "services.json")
+HEALTH_DB = os.path.join(STATE_DIR, "health.db")
 BENCH_PATH = os.path.join(STATE_DIR, "bench.json")
 REMOTE_PATH = os.path.join(STATE_DIR, "remote.json")
 CHAT_DB = os.path.join(STATE_DIR, "chat.db")

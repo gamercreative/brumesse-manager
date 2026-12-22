@@ -11,6 +11,7 @@ The window is a translucent macOS window with a sidebar:
 
 | Page | What it does |
 |---|---|
+| Health | watched services, temperature, memory and swap over a day or a week, alerts, rules |
 | Overview | status cards with start/stop, settings out of sync, memory, stay awake, startup and watchdog, related processes |
 | llama.cpp | server status and every URL to reach it, preset editor with the exact command, benchmark |
 | Models | GGUF files with what the file contains (context, MoE, engram, MTP, vision); Ollama models with Load, Use for Hermes, Run in llama.cpp, Pull, Delete |
@@ -199,8 +200,24 @@ Models Ollama stores as MLX/safetensors can't: the Models page marks them.
 - **Run Start all when the manager opens** then starts everything ticked under **“Start all”
   starts** (Ollama, the Ollama model, llama.cpp, the gateway, the desktop app). With one engine at
   a time on and both the Ollama model and llama.cpp ticked, llama.cpp wins.
-- **Watchdog**: if llama.cpp stops without you stopping it, the manager restarts it, up to 3
-  times in 10 minutes. It never restarts a server you stopped.
+- **Watchdog**: see the next section.
+
+## Health: watchdog, temperatures, alerts and rules
+
+- **Watchdog**: looks after llama.cpp, Ollama and the Hermes gateway once you started them from
+  Brumesse. It restarts one that crashed, or that stopped answering for about a minute (the gateway:
+  two). A model that is loading counts as busy, not broken. After 3 restarts without 10 healthy
+  minutes in between it gives up and alerts you. It never restarts what you stopped, also when you
+  stopped it in its own app. It notices a server that no longer answers at all; a server that answers
+  its health check but is stuck on one request looks healthy to it.
+- **History**: temperature, memory and swap every 30 seconds, kept for 7 days in `health.db` in the
+  state folder. The **Health** page draws them, and the Overview shows the last day of temperatures.
+- **Alerts**: the watchdog gave up, the CPU or GPU stayed above 95 °C for 5 minutes, or less than
+  10 GB of disk is left. On macOS they also arrive as notifications, under the name Script Editor. The
+  Health page has a test button and the limits.
+- **Rules**: "when this, do that", from a fixed list: when the temperature, memory, swap or free disk
+  space passes a limit for some minutes, tell me, stop the models, stop llama.cpp or unload Ollama's
+  models. For example: stop every running model when it is above 95 °C for 5 minutes.
 
 ## What Apply does
 
@@ -235,6 +252,7 @@ Run the other server on another port: `OLLAMA_HOST=127.0.0.1:11435 ollama serve`
 
 ```bash
 python3 manager.py status            # what runs, memory, settings out of sync
+python3 manager.py health            # temperatures, watched services, alerts and rules
 python3 manager.py up | down         # Start all / Stop all
 python3 manager.py start llama       # start|stop|restart ollama, model, llama, gateway, desktop
 python3 manager.py use "qwen4"       # run a llama.cpp preset and make it the default
@@ -265,7 +283,10 @@ hm/
   gguf.py library.py  reading GGUF headers; GGUF files, Ollama models and tuned presets
   hermes.py           Hermes config, gateway and desktop
   engines.py          one engine at a time
-  lifecycle.py        Apply, Start all, Stop all, start at login, watchdog
+  lifecycle.py        Apply, Start all, Stop all, start at login
+  watchdog.py supervise.py  what to keep running, and restarting it (supervise.py: what you asked for)
+  health.py sensors.py  the Health page and its loop; temperatures of any machine
+  health_store.py alerts.py rules.py  a week of readings (SQLite), alerts, "when this, do that"
   remote.py           runner (answers linked machines) and links (the Macs this one controls)
   clients.py          endpoints and client setup (Qwen Code, Hermes)
   chat_store.py chat_worker.py chat_agents.py  chats and turns (SQLite), the queue, the agents
