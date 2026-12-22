@@ -411,6 +411,36 @@ def set_chat_session(chat_id, session_id, db_path=None):
         )
 
 
+def set_chat_git(chat_id, branch, worktree, base_sha, db_path=None):
+    with connect(db_path) as conn, _tx(conn):
+        conn.execute("UPDATE chats SET branch = ?, worktree = ?, base_sha = ? WHERE id = ?",
+                     (branch, worktree, base_sha, chat_id))
+
+
+def set_chat_pr(chat_id, url, db_path=None):
+    with connect(db_path) as conn, _tx(conn):
+        conn.execute("UPDATE chats SET pr_url = ?, updated = ? WHERE id = ?", (url, time.time(), chat_id))
+
+
+def discarded_with_worktree(db_path=None):
+    """Discarded chats whose folder hasn't been removed yet."""
+    with connect(db_path) as conn:
+        rows = conn.execute("SELECT * FROM chats WHERE state = 'discarded' AND worktree IS NOT NULL").fetchall()
+    return [_chat_dict(r) for r in rows]
+
+
+def set_turn_commit(turn_id, commit_sha, db_path=None):
+    with connect(db_path) as conn, _tx(conn):
+        conn.execute("UPDATE turns SET commit_sha = ?, rev = %s WHERE id = ?" % _NEXT_REV, (commit_sha, turn_id))
+
+
+def set_turn_check(turn_id, check_status, db_path=None):
+    if check_status not in ("passed", "failed"):
+        raise ValueError("invalid check status %r" % check_status)
+    with connect(db_path) as conn, _tx(conn):
+        conn.execute("UPDATE turns SET check_status = ?, rev = %s WHERE id = ?" % _NEXT_REV, (check_status, turn_id))
+
+
 def set_turn_run(turn_id, run_id, db_path=None):
     with connect(db_path) as conn, _tx(conn):
         conn.execute("UPDATE turns SET run_id = ?, rev = %s WHERE id = ?" % _NEXT_REV, (run_id, turn_id))

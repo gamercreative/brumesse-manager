@@ -1,7 +1,7 @@
 """Terminal commands (same engine as the window)."""
 import sys
 
-from . import chat_agents, chat_store, jobs, llama, processes, registry, server  # noqa: F401  (server registers everything)
+from . import chat_agents, chat_git, chat_store, jobs, llama, paths, processes, registry, server  # noqa: F401  (server registers everything)
 from .config import settings, settings_lock, update_settings
 from .status import status
 from .util import run as run_cmd
@@ -163,6 +163,9 @@ def _chat_repo_add(args):
         else:
             print("Unknown or incomplete option: %s" % flag, file=sys.stderr)
             return 2
+    if not chat_git.valid_branch(base):
+        print("Invalid base branch: %r" % base, file=sys.stderr)
+        return 2
     full_path = os.path.abspath(os.path.expanduser(raw_path))
     if not os.path.isdir(full_path):
         print("Not a directory: %s" % full_path, file=sys.stderr)
@@ -218,6 +221,20 @@ def _chat_send(args):
     return 0
 
 
+def _chat_worktrees():
+    """The folders where agents work, and how much room they take. Discarding a chat removes its folder."""
+    rows = chat_git.folder_sizes()
+    if not rows:
+        print("No chat folders.")
+        return 0
+    for cid, size in rows:
+        chat = chat_store.get_chat(cid) or {}
+        print("%s  %8.1f MB  %-12s  %-9s  %s" % (cid, size / 1e6, chat.get("repo") or "-", chat.get("state") or "unknown",
+                                                chat.get("title") or "(no messages)"))
+    print("%d folders, %.1f MB, in %s" % (len(rows), sum(size for _, size in rows) / 1e6, paths.CHAT_WORKTREES))
+    return 0
+
+
 def chat_cmd(argv):
     import json
     args = argv[1:]
@@ -250,6 +267,13 @@ def chat_cmd(argv):
         update_settings(chat_remote=(args[1] == "on"))
         print("Remote chat %s." % args[1])
         return 0
+    if sub == "full" and len(args) == 2 and args[1] in ("on", "off"):
+        update_settings(chat_allow_full=(args[1] == "on"))
+        print("Full mode %s.%s" % (args[1], " In Full mode an agent runs any command without asking, as your user."
+                                   if args[1] == "on" else ""))
+        return 0
+    if sub == "worktrees" and len(args) == 1:
+        return _chat_worktrees()
     if sub == "repo" and len(args) >= 2 and args[1] == "add":
         return _chat_repo_add(args[2:])
     if sub == "repo" and len(args) == 3 and args[1] == "remove":
@@ -299,7 +323,7 @@ def chat_cmd(argv):
             for ev in events:
                 print("  #%d [%s] %s" % (ev["seq"], ev["kind"], ev["text"]))
         return 0
-    print("Usage: manager.py chat [on|off | remote on|off | repo add|remove ... | list [--json] | send ... | show ID]",
+    print("Usage: manager.py chat [on|off | remote on|off | full on|off | repo add|remove ... | worktrees | list [--json] | send ... | show ID]",
           file=sys.stderr)
     return 2
 

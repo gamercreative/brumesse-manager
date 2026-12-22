@@ -542,6 +542,22 @@ details.chat-tools summary { cursor: pointer; color: var(--text-2); font-weight:
   flex: 1; resize: vertical; min-height: 40px; max-height: 160px; font: 13px/1.45 var(--font);
 }
 
+/* What a chat with a repo has changed (pages/chat_git.js) */
+.chat-git {
+  padding: 8px 16px; border-bottom: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 8px;
+  max-height: 60%; min-height: 0; flex: none;
+}
+.chat-git-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.chat-git-btns { display: flex; gap: 8px; margin-left: auto; }
+.chat-git-total { font-size: 12px; color: var(--text-2); }
+.chat-git-link { font-size: 12px; color: var(--accent); }
+.chat-diff-stat { margin: 0; flex: none; max-height: 96px; overflow: auto; font: 11.5px/1.45 var(--mono); }
+.chat-diff { margin: 0; flex: 1; min-height: 60px; overflow: auto; white-space: pre; font: 11.5px/1.5 var(--mono); }
+.chat-diff .add { color: var(--ok); }
+.chat-diff .del { color: var(--bad); }
+.chat-diff .at { color: var(--accent); }
+.chat-diff .file { font-weight: 600; }
+
 /* ---------------------------------------------------------------- narrow windows */
 
 @media (max-width: 860px) {

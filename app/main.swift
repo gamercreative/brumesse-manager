@@ -12,7 +12,7 @@ let baseURL = URL(string: "http://127.0.0.1:\(port)/")!
 let pageURL = URL(string: "http://127.0.0.1:\(port)/?shell=glass")!
 let startHidden = CommandLine.arguments.contains("--hidden")
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, WKUIDelegate {
     var window: NSWindow!
     var web: WKWebView!
     var server: Process?
@@ -114,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.contentView = glass
 
         web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        web.uiDelegate = self
         web.setValue(false, forKey: "drawsBackground")
         if #available(macOS 12.0, *) { web.underPageBackgroundColor = .clear }
         // Leave the title bar strip to the window so it can still be dragged by its top edge.
@@ -123,6 +124,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         window.center()
         window.setFrameAutosaveName("BrumesseWindow")
+    }
+
+    // A link that asks for a new window (a pull request) opens in the browser. Only https: the
+    // address can come from another machine.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url, url.scheme == "https" { NSWorkspace.shared.open(url) }
+        return nil
     }
 
     @objc func showWindow() {

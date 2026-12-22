@@ -321,3 +321,8 @@ and stop.
 - 2026-12-22, step 1.5: `land/chat` is merged as 329c5bf and CI is green there. The 12 old branches and `land/chat` are
   deleted, `v2.5.1` is tagged and pushed, and the repo description, topics and "delete branch on merge" are set.
   A fresh clone starts, equals `DEFAULTS` and shows no Chat page. Next: 1.6, with Brumesse closed.
+- 2026-12-22, step 2.1: built, on a stand-in for `qwen` that replays the captured output and on throwaway repos. Every
+  "must pass" has a test in `test_chat_git` or `test_chat_qwen`. Not in the contract, added on the way: a turn is refused
+  outside Full mode when the chat changed Qwen Code's own settings, because those can start programs; what a check leaves
+  behind is cleaned up, so it isn't in the next commit; the Mac app opens https links in the browser, which the pull request
+  link needs; `chat full on|off`. The box stays open until one real run with a real model on a throwaway repo.

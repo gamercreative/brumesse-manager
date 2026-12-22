@@ -44,5 +44,8 @@ class ChatPageTest(NodePageTest):
     def test_a_failed_send_stays_with_its_chat(self):
         self.scenario("a_failed_send_stays_with_its_chat")
 
+    def test_a_repo_chat_shows_its_changes(self):
+        self.scenario("a_repo_chat_shows_its_changes")
+
     def test_the_message_box_has_a_name(self):
         self.scenario("the_message_box_has_a_name")
