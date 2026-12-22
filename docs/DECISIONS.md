@@ -51,3 +51,9 @@ Choices that had a real alternative, oldest first. Three lines each: what, why, 
 - What: before checking `ui/js`, the job feeds the check a broken module and fails if it is accepted.
 - Why: plain `node --check` accepts broken ES modules on some Node versions, so a green result meant nothing.
 - What else: pinning one Node version. That only hides it until the next update.
+
+## Links use a pinned certificate, one key per device, and no plain HTTP (2.4, 2026-12-22)
+
+- What: the pairing code carries the runner's certificate fingerprint and the device's own key. Rights are per device.
+- Why: nobody on the Wi-Fi can read a link, and one machine can be shut out without linking the others again.
+- What else: Tailscale only, client certificates, trusting the first certificate seen. All in `docs/adr/0001-links.md`.
