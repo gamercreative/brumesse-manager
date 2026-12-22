@@ -12,14 +12,15 @@ function tabs() {
 
 async function refresh() {
   if (!root) return;
-  const pre = $("#logText", root);
+  const el = root, log = name, pre = $("#logText", root);
   try {
     const d = await api(`/api/logs?name=${encodeURIComponent(name)}&lines=800`);
+    if (root !== el || name !== log) return;  // another page, machine or log is open now
     const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30;
     pre.textContent = d.text || `(empty: ${d.path})`;
     $("#logPath", root).textContent = d.path;
     if (follow && atEnd) pre.scrollTop = 1e9;
-  } catch (e) { pre.textContent = e.message; }
+  } catch (e) { if (root === el && name === log) pre.textContent = e.message; }
 }
 
 export default {
@@ -38,7 +39,7 @@ export default {
       if (!b) return;
       name = b.dataset.log; store.set("log", name); tabs();
       $("#logText", root).textContent = "Loading…";
-      refresh().then(() => { $("#logText", root).scrollTop = 1e9; });
+      refresh().then(() => { if (root) $("#logText", root).scrollTop = 1e9; });
     });
     $("#follow", el).onchange = (e) => { follow = e.target.checked; };
     refresh().then(() => { if (root) $("#logText", root).scrollTop = 1e9; });

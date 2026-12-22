@@ -81,6 +81,7 @@ export const ICONS = {
   gauge: P('<path d="M4.5 17a8.5 8.5 0 1 1 15 0"/><path d="M12 13l4-4.5"/>'),
   download: P('<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/>'),
   key: P('<circle cx="8" cy="14" r="4"/><path d="M11 11l8.5-8.5M16 6l3 3M14 8l2 2"/>'),
+  edit: P('<path d="M4 20l1-4.5L16.5 4a2 2 0 0 1 2.8 0l.7.7a2 2 0 0 1 0 2.8L8.5 19z"/><path d="M14.5 6l3.5 3.5"/>'),
   disk: P('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 13h17"/><circle cx="16.5" cy="16" r=".8"/>'),
 };
 // Pages and panels from a linked machine may only name icons in this list (icon() falls back to cube).
@@ -105,14 +106,33 @@ export function armed(b, confirmText) {
   return false;
 }
 
-export function copyText(text, b) {
+const copied = new WeakMap();  // button -> {html, timer} while it says Copied
+
+export async function copyText(text, b) {
+  const before = document.activeElement;
   const ta = document.createElement("textarea");
   ta.value = text; document.body.appendChild(ta); ta.select();
   let ok = false;
   try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
   ta.remove();
-  if (!ok && navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
-  if (b) { const h = b.innerHTML; b.innerHTML = icon("check") + (b.textContent.trim() ? " Copied" : ""); setTimeout(() => (b.innerHTML = h), 1200); }
+  if (before && before.focus) before.focus({ preventScroll: true });  // selecting took it away
+  if (!ok) {
+    try { await navigator.clipboard.writeText(text); }
+    catch (e) { return toast("Couldn't copy that. Select the text and copy it by hand."); }
+  }
+  if (!b) return;
+  // A second click while it says Copied must not make that the label it goes back to.
+  const was = copied.get(b), html = was ? was.html : b.innerHTML;
+  if (was) clearTimeout(was.timer);
+  else b.innerHTML = icon("check") + (b.textContent.trim() ? " Copied" : "");
+  copied.set(b, { html, timer: setTimeout(() => { copied.delete(b); b.innerHTML = html; }, 1200) });
+}
+
+// Hands {badge, notes: [{title, text}]} to the Mac app, which shows a count in the menu bar and
+// notifications. In a plain browser there is nobody to tell.
+export function tellApp(message) {
+  const app = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.brumesse;
+  if (app) app.postMessage(message);
 }
 
 export async function act(name) {

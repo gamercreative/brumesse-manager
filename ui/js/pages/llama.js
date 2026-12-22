@@ -248,10 +248,14 @@ function sampling(mode) {
 
 async function refresh() {
   if (!root) return;
+  const el = root;
+  let answer;
   try {
-    [data, library] = await Promise.all([api("/api/llama"), api("/api/library").catch(() => library)]);
-  } catch (e) { if (root) setHTML($("#serverPanel", root), `<div class="empty">${esc(e.message)}</div>`); return; }
-  if (!root) return;
+    answer = await Promise.all([api("/api/llama"), api("/api/library").catch(() => library)]);
+  } catch (e) { if (root === el) setHTML($("#serverPanel", root), `<div class="empty">${esc(e.message)}</div>`); return; }
+  if (root !== el) return;  // the page was left or shows another machine now
+  [data, library] = answer;
+  $("#presetPanel", root).inert = false;
   $$(".cacheSel", root).forEach((s) => { if (!s.options.length) s.innerHTML = data.cache_types.map((c) => `<option>${c}</option>`).join(""); });
   setHTML($("#serverPanel", root), serverPanel());
   setHTML($("#bench", root), benchTable());
@@ -273,7 +277,7 @@ export default {
   id: "llama", title: "llama.cpp", icon: "chip", scope: "target", interval: 3000,
   subtitle: (st) => st && st.llama ? (st.llama.running ? `${st.llama.running_preset || st.llama.alias || "server"} · ${st.llama.health}` : "stopped") + (isRemote() ? " · " + st.machine : "") : "",
   mount(el) {
-    root = el;
+    root = el; data = library = null;  // the last visit may have shown another machine
     edit = { name: null, orig: null, dirty: false, snap: null, notes: [] };
     el.innerHTML = `<section class="glass panel" id="serverPanel"><div class="empty">Loading…</div></section>
       <section class="glass panel" id="presetPanel">
@@ -300,6 +304,7 @@ export default {
           <button class="btn small" data-page="bench">Compare everything</button></div>
         <div id="bench"></div>
       </section>`;
+    $("#presetPanel", el).inert = true;  // nothing to edit until this machine answered
     const f = form();
     if (isRemote()) {
       const x = f.elements.extra_args;

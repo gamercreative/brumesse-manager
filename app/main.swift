@@ -5,6 +5,7 @@
 // is transparent, so the page's glass panels float over your wallpaper. Launched with --hidden
 // (start at login), it lives in the menu bar until you open the window.
 import Cocoa
+import UserNotifications
 import WebKit
 
 let port = 8765
@@ -12,7 +13,8 @@ let baseURL = URL(string: "http://127.0.0.1:\(port)/")!
 let pageURL = URL(string: "http://127.0.0.1:\(port)/?shell=glass")!
 let startHidden = CommandLine.arguments.contains("--hidden")
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, WKScriptMessageHandler,
+                         UNUserNotificationCenterDelegate {
     var window: NSWindow!
     var web: WKWebView!
     var server: Process?
@@ -23,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         buildMenu()
         buildWindow()
         buildStatusItem()
+        UNUserNotificationCenter.current().delegate = self  // set early, so a click that opens the app counts
         startServerIfNeeded { [weak self] ok in
             guard let self = self else { return }
             if ok {
@@ -113,7 +116,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         glass.state = .followsWindowActiveState
         window.contentView = glass
 
-        web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let config = WKWebViewConfiguration()
+        config.userContentController.add(self, name: "brumesse")
+        web = WKWebView(frame: .zero, configuration: config)
         web.setValue(false, forKey: "drawsBackground")
         if #available(macOS 12.0, *) { web.underPageBackgroundColor = .clear }
         // Leave the title bar strip to the window so it can still be dragged by its top edge.
@@ -172,6 +177,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func restartGateway() { runAction("restart:gateway") }
     @objc func startLlama() { runAction("start:llama") }
     @objc func stopLlama() { runAction("stop:llama") }
+
+    // MARK: what waits for you (tellApp in ui/js/core.js sends it)
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.host == "127.0.0.1",
+              let body = message.body as? [String: Any] else { return }
+        showCount((body["badge"] as? NSNumber)?.intValue ?? 0)
+        let notes = body["notes"] as? [[String: Any]] ?? []
+        if !notes.isEmpty { notify(notes.prefix(5)) }
+    }
+
+    func showCount(_ n: Int) {
+        statusItem.length = n > 0 ? NSStatusItem.variableLength : NSStatusItem.squareLength
+        statusItem.button?.imagePosition = n > 0 ? .imageLeft : .imageOnly
+        statusItem.button?.title = n > 0 ? " \(n)" : ""
+        NSApp.dockTile.badgeLabel = n > 0 ? "\(n)" : nil
+    }
+
+    // macOS asks for permission the first time there is something to say.
+    func notify(_ notes: ArraySlice<[String: Any]>) {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            for note in notes {
+                let content = UNMutableNotificationContent()
+                content.title = note["title"] as? String ?? "Brumesse"
+                content.body = note["text"] as? String ?? ""
+                content.sound = .default
+                center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+            }
+        }
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler done: @escaping () -> Void) {
+        DispatchQueue.main.async {
+            self.showWindow()
+            self.web.evaluateJavaScript("openPage('chat')", completionHandler: nil)
+            done()
+        }
+    }
 
     // MARK: stay awake (pmset disablesleep), read directly so the checkmark is always current
 

@@ -39,18 +39,22 @@ export function makePage(desc, scope) {
     setHTML(box, head + (d.error ? `<div class="notice warn">${icon("alert")}<div>${esc(d.error)}</div></div>` : RENDERERS[p.type](d, p)));
   }
 
-  const out = new Set();  // panels with a request out: a slow machine never gets a pile of them
+  let out = new Set();  // panels with a request out: a slow machine never gets a pile of them
 
   async function load(p) {
     if (!has(RENDERERS, p.type)) return draw(p);
-    if (out.has(p.id)) return;
-    out.add(p.id);
+    const el = root, asked = out;
+    if (asked.has(p.id)) return;
+    asked.add(p.id);
+    let d;
     try {
       const v = (await api("/api/panel?id=" + encodeURIComponent(p.id), undefined, local())).data;
-      data[p.id] = v === null || (typeof v === "object" && !Array.isArray(v)) ? v : { error: "This panel sent data this window can't draw." };
-    } catch (e) { data[p.id] = { error: `Couldn't load this panel: ${e.message}` }; }
-    finally { out.delete(p.id); }
-    if (root) draw(p);
+      d = v === null || (typeof v === "object" && !Array.isArray(v)) ? v : { error: "This panel sent data this window can't draw." };
+    } catch (e) { d = { error: `Couldn't load this panel: ${e.message}` }; }
+    finally { asked.delete(p.id); }
+    if (root !== el || !root) return;  // the page was left or shows another machine now
+    data[p.id] = d;
+    draw(p);
   }
 
   const reloadAll = () => panels.filter((p) => p.type !== "form").forEach(load);
@@ -75,6 +79,7 @@ export function makePage(desc, scope) {
     mount(el) {
       root = el;
       data = {};
+      out = new Set();  // what the last visit still waits for may be another machine's
       el.innerHTML = panels.length ? panels.map((p) =>
         `<section class="${BARE.has(p.type) ? "" : "glass panel"}" data-panel="${esc(p.id)}" hidden></section>`).join("")
         : `<div class="empty">Nothing to show here.</div>`;

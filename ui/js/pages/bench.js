@@ -250,9 +250,12 @@ function render() {
 
 async function refresh() {
   if (!root) return;
-  try { data = await api("/api/bench"); }
-  catch (e) { if (root) setHTML($("#runPanel", root), `<div class="empty">${esc(e.message)}</div>`); return; }
-  if (!root) return;  // the page was left while this loaded
+  const el = root;
+  let answer;
+  try { answer = await api("/api/bench"); }
+  catch (e) { if (root === el) setHTML($("#runPanel", root), `<div class="empty">${esc(e.message)}</div>`); return; }
+  if (root !== el) return;  // the page was left or shows another machine now
+  data = answer;
   // drop picks that no longer exist
   plan.presets = plan.presets.filter((n) => data.presets.some((p) => p.name === n));
   plan.ollama = plan.ollama.filter((n) => data.ollama.some((m) => m.name === n));

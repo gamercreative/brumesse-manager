@@ -18,3 +18,15 @@ class WindowShellTest(NodePageTest):
 
     def test_enter_in_a_form_submits_nothing(self):
         self.scenario("enter_in_a_form_submits_nothing")
+
+    def test_llama_never_shows_the_last_machine(self):
+        self.scenario("llama_never_shows_the_last_machine")
+
+    def test_a_click_during_a_switch_reaches_nobody(self):
+        self.scenario("a_click_during_a_switch_reaches_nobody")
+
+    def test_the_app_hears_what_waits(self):
+        self.scenario("the_app_hears_what_waits")
+
+    def test_copied_goes_back_to_copy(self):
+        self.scenario("copied_goes_back_to_copy")
