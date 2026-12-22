@@ -268,7 +268,7 @@ export default {
   id: "bench", title: "Benchmark", icon: "gauge", scope: "target", interval: 4000,
   subtitle: () => "Compare llama.cpp presets and Ollama models on the same tests",
   mount(el) {
-    root = el; selected = null; slot.clear();
+    root = el; data = selected = null; slot.clear();  // the last visit may have shown another machine
     el.innerHTML = `<section class="glass panel" id="runPanel"><div class="empty">Loading…</div></section>
       <section class="glass panel">
         <div class="panel-head"><h2>Results</h2><span class="hint">tick up to ${MAX_SERIES} runs to chart them</span><div class="spacer"></div>

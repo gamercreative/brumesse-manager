@@ -12,3 +12,6 @@ class WindowShellTest(NodePageTest):
 
     def test_one_click_counts_once(self):
         self.scenario("one_click_counts_once")
+
+    def test_benchmark_waits_for_its_data(self):
+        self.scenario("benchmark_waits_for_its_data")

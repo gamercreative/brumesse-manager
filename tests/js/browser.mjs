@@ -28,6 +28,7 @@ export class El {
 
 export const requests = [];  // every request so far: {method, url, body, answered, answer(data, status)}
 const timers = new Map();
+const observers = new Set();
 let timerId = 0;
 const page = new El("document");
 page.querySelector('meta[name="hm-token"]').content = "token";
@@ -41,6 +42,11 @@ Object.assign(globalThis, {
   history: { replaceState() {} },
   setInterval: () => 0,  // nothing polls by itself in a scenario
   clearInterval() {},
+  ResizeObserver: class {
+    constructor(fn) { this.fn = fn; }
+    observe() { observers.add(this); }
+    disconnect() { observers.delete(this); }
+  },
   fetch: (url, init = {}) => new Promise((resolve) => {
     const r = { url, method: init.method || "GET", body: init.body && JSON.parse(init.body), answered: false };
     r.answer = (data, status = 200) => { r.answered = true; resolve({ ok: status < 400, status, statusText: "", json: async () => data }); return settle(); };
@@ -50,4 +56,6 @@ Object.assign(globalThis, {
 // Let everything the last answer or click set off run until it waits for the next request.
 export const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
 export const runTimers = () => { const due = [...timers.values()]; timers.clear(); due.forEach((fn) => fn()); return settle(); };
+// The browser measures what is on the page, as it does before every frame.
+export const measure = () => observers.forEach((o) => o.fn());
 export const waiting = (part) => requests.filter((r) => !r.answered && r.url.includes(part));

@@ -275,7 +275,8 @@ and stop.
   A Playwright smoke test installed by CI only. Notifications and a menu-bar badge on macOS. Code
   blocks in my own messages, a copy button, rename and search. Two queued messages in one chat both
   say "1st in line": show the place of the message, not of the chat. On Devices the "New key"
-  button runs out of its panel in a 1200 px window. `chat export --since DATE` as JSON
+  button runs out of its panel in a 1200 px window. After a switch, the llama.cpp page shows the last
+  machine's server until the answer arrives. `chat export --since DATE` as JSON
   lines, local only.
 - [ ] **2.4 Safe links** (`work/links`, version 2.7). `docs/adr/0001-links.md` first, for review. One key per linked
   device with `may` = view, engine, chat; the device id is signed; the old shared key gets view and
@@ -304,6 +305,9 @@ and stop.
 - 2026-12-22, found in the browser while trying F16, and older than the chat: pages added their listeners to one shared
   element, so on a page opened twice one click counted twice. "New key", "Remove" and the benchmark deletes ran without
   their second click. Fixed in `showPage`. Test: `test_window_shell`: `test_one_click_counts_once`.
+- 2026-12-22, also found there and also older: opening Benchmark a second time threw an error in the console when its
+  answer took longer than one frame, because the page kept the results of the last visit. Test: `test_window_shell`:
+  `test_benchmark_waits_for_its_data`.
 - 2026-12-22, F16 waits for a decision: the window does have inline handlers, `onsubmit="return false"` on three forms.
   The policy blocks them, and Enter in the link form then puts the pairing key into the address. Proposed: one `submit`
   listener in `main.js` instead. Tried in a copy: all 11 pages open and the policy blocks nothing.

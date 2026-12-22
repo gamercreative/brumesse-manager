@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { El, settle, waiting } from "./browser.mjs";
+import { El, measure, settle, waiting } from "./browser.mjs";
 
 await import(process.argv[2]);
 
@@ -14,17 +14,29 @@ async function click(el, selector, button) {
   await settle();
 }
 const openPage = (id) => click(document, "[data-page]", { dataset: { page: id } });
+async function start(...pages) {
+  await answer("/api/status", { machine: "Test", links: [] });
+  await answer("/api/manifest", { api: 1, pages: pages.map(custom) });
+}
 
 const scenarios = {
   async one_click_counts_once() {
-    await answer("/api/status", { machine: "Test", links: [] });
-    await answer("/api/manifest", { api: 1, pages: [custom("devices"), custom("logs")] });
+    await start("devices", "logs");
     for (const id of ["devices", "logs", "devices"]) await openPage(id);
     const button = new El("button");
     await click(document.querySelector("#view"), "#keyNew", button);
     assert.equal(waiting("/api/devices/key/new").length, 0, "one click skipped the confirmation");
     await click(document.querySelector("#view"), "#keyNew", button);
     assert.equal(waiting("/api/devices/key/new").length, 1, "the second click didn't confirm");
+  },
+
+  async benchmark_waits_for_its_data() {
+    await start("bench", "logs");
+    await openPage("bench");
+    await answer("/api/bench", { machine: "Test", results: [], presets: [], ollama: [], llama: {} });
+    await openPage("logs");
+    await openPage("bench");
+    measure();  // the new answer isn't there yet: this threw
   },
 };
 
