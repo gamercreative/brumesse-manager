@@ -31,6 +31,8 @@ needed. `qwen/audit-phase1` points at 68b8c75 and holds nothing. A local notes r
 **There are no tests.** The plan says the run built a unittest suite. It did not: the
 overnight report admits `tests/` was never written, and "all phases PASS" in
 VERIFICATION_REPORT.md means compileall, `node --check` and hand-run smoke scripts.
+(Added 2026-12-22: `node --check file.js` can accept a broken ES module, depending on the Node
+version, so that check proved nothing. CI uses `node --input-type=module --check < file`.)
 
 ## Verdict per change
 
