@@ -228,7 +228,7 @@ Order: S1, S2, S3, S4 and S6 side by side, then `server.py`, then S5.
   Every page opens without a console error; send, stop, queue two, reload mid-turn, type while
   sending, switch chats during a turn, `<img src=x onerror=alert(1)>` shows as text. Then link two
   instances on loopback ports and repeat send and stop through the link.
-- [ ] **1.5** `VERSION` "2.5.1". README: a short "Chat (preview)" section. Correct the "syntax checked" and
+- [x] **1.5** `VERSION` "2.5.1". README: a short "Chat (preview)" section. Correct the "syntax checked" and
   "lan" statements. Move `REVIEW.md`, `FINAL_REPORT.md` and `LINUX_PORT.md` to `docs/history/`. Merge,
   check, push, wait for CI. Delete the 12 merged branches with `git branch -d` (`ai/phase1-tests-hygiene`,
   `ai/phase2-hmac-metrics`, `ai/phase3-module-loader`, `ai/phase4-new-modules`, `phase-a-safety-net`,
@@ -318,3 +318,6 @@ and stop.
   HTTPS with the `gh` login, because the SSH key is locked.
 - 2026-12-22, step 1.3: the first run was red. `ubuntu-latest` is Ubuntu 26.04 now, and `setup-python` has no Python 3.9
   for it, so that job runs on 24.04. All 195 tests pass on Linux with 3.9 and 3.14 and on macOS with `/usr/bin/python3`.
+- 2026-12-22, step 1.5: `land/chat` is merged as 329c5bf and CI is green there. The 12 old branches and `land/chat` are
+  deleted, `v2.5.1` is tagged and pushed, and the repo description, topics and "delete branch on merge" are set.
+  A fresh clone starts, equals `DEFAULTS` and shows no Chat page. Next: 1.6, with Brumesse closed.
