@@ -13,7 +13,7 @@ def run(cmd, timeout=60, env=None):
     """Run a command; return (exit code, combined output). Never raises."""
     try:
         p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           text=True, timeout=timeout, env=env)
+                           encoding="utf-8", errors="replace", timeout=timeout, env=env)
     except FileNotFoundError:
         return 127, "%s: not found" % cmd[0]
     except subprocess.TimeoutExpired:

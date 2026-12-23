@@ -4,6 +4,7 @@ The server runs detached and keeps running when the app quits. The manager remem
 preset it started and whether you want it running, so the watchdog (watchdog.py) can bring it
 back after a crash but never fights you when you stop it.
 """
+import math
 import os
 import re
 import shlex
@@ -105,7 +106,7 @@ def clean_preset(values):
             return
         try:
             v = int(float(str(p[k]).strip()))
-        except ValueError:
+        except (ValueError, OverflowError):  # OverflowError: "inf"
             raise RuntimeError("%s must be a whole number" % k.replace("_", " "))
         if not lo <= v <= hi:
             raise RuntimeError("%s must be between %d and %d" % (k.replace("_", " "), lo, hi))
@@ -121,7 +122,10 @@ def clean_preset(values):
             p[k] = ""
             continue
         try:
-            p[k] = int(float(p[k])) if k == "top_k" else float(p[k])
+            v = float(p[k])
+            if not math.isfinite(v):  # the window can't read these back: JSON has no NaN
+                raise ValueError(v)
+            p[k] = int(v) if k == "top_k" else v
         except ValueError:
             raise RuntimeError("%s must be a number" % k.replace("_", " "))
     for k in ("jinja", "engram_cpu", "mtp"):

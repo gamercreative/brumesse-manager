@@ -87,6 +87,8 @@ def _read_one(path):
             r.unpack("<I")  # type
             tensors.append((name, r.unpack("<Q")))
         align = int(kv.get("general.alignment", 32))
+        if align < 1:
+            raise ValueError("corrupt alignment")
         data_start = (f.tell() + align - 1) // align * align
     # Tensor sizes from the gaps between their offsets (the last one runs to the end of the file).
     tensors.sort(key=lambda t: t[1])

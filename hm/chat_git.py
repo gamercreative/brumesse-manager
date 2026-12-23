@@ -20,6 +20,7 @@ DIFF_MAX = 400000
 FETCH_TIMEOUT = 60
 SLOW_TIMEOUT = 300
 SETTINGS_FILES = (".qwen/settings.json", ".qwen/settings.local.json", ".qwen/hooks", ".qwen/extensions", ".mcp.json")
+SETTINGS_TOPS = {f.split("/")[0] for f in SETTINGS_FILES}
 
 _CHAT_ID = re.compile(r"[0-9a-f]{12}")
 _SHA = re.compile(r"[0-9a-f]{40,64}")
@@ -47,6 +48,12 @@ def _argv(where, args):
     for o in _OPTIONS:
         out += ["-c", o]
     return out + list(where) + list(args)
+
+
+def _starts_programs(path):
+    """Is this one of SETTINGS_FILES, something in them, or a link in place of the .qwen folder?"""
+    path = path.casefold().rstrip("/")  # a folder that is a repo of its own is listed as "name/"
+    return path in SETTINGS_TOPS or any(path == f or path.startswith(f + "/") for f in SETTINGS_FILES)
 
 
 def _git(where, *args, **kw):
@@ -228,9 +235,12 @@ class Workspace(object):
 
     def changed_settings(self, base_sha):
         """Files that tell Qwen Code which programs to start, when they differ from the base."""
-        changed = _git(self.inside, "diff", "--no-ext-diff", "--name-only", base_sha, "--", *SETTINGS_FILES, cwd=self.folder)
-        new = _git(self.inside, "ls-files", "--others", "--", *SETTINGS_FILES, cwd=self.folder)
-        return sorted(set((changed + "\n" + new).split("\n")) - {""})
+        # On a Mac's disk .QWEN/Settings.json is the same file, so compare without upper and lower case.
+        tops = SETTINGS_TOPS | {n for n in os.listdir(self.folder) if n.casefold() in SETTINGS_TOPS}
+        where = ["--"] + [":(literal)" + n for n in sorted(tops)]
+        changed = _git(self.inside, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base_sha, *where, cwd=self.folder)
+        new = _git(self.inside, "ls-files", "--others", "-z", *where, cwd=self.folder)
+        return sorted({f for f in changed.split("\0") + new.split("\0") if _starts_programs(f)})
 
     def discard(self):
         """Remove the folder and the local branch. A branch on GitHub stays."""

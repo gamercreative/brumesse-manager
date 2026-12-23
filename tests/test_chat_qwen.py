@@ -1,5 +1,6 @@
 """Qwen Code turns, from the queue to the commit, with a stand-in that replays what the real one sent."""
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -149,6 +150,32 @@ class RunTimeRulesTest(ChatGitCase):
                 self.assertEqual(turn["status"], "failed")
                 self.assertIn(".qwen/settings.json", turn["error"])
                 self.assertEqual(len(self.calls()), before)
+
+    def test_other_ways_to_write_those_settings_are_found_too(self):
+        """A Mac's disk doesn't tell .QWEN from .qwen, and a link or a repo of its own hides what is in it."""
+        def other_case(folder):
+            self.write(os.path.join(folder, ".QWEN", "Settings.json"), "{}")
+
+        def link(folder):
+            self.write(os.path.join(folder, "x", "settings.json"), "{}")
+            os.symlink("x", os.path.join(folder, ".qwen"))
+
+        def own_repo(folder):
+            self.write(os.path.join(folder, ".qwen", "settings.json"), "{}")
+            git(os.path.join(folder, ".qwen"), "init", "-q")
+
+        for make, found in ((other_case, ".QWEN/Settings.json"), (link, ".qwen"), (own_repo, ".qwen/")):
+            with self.subTest(make.__name__):
+                cid = self.chat()
+                self.plan(["write", ".qwen/QWEN.md", "notes start no programs"], result())
+                self.turn(cid)
+                self.plan(result())
+                self.assertEqual(self.turn(cid)["status"], "done")
+                shutil.rmtree(os.path.join(self.folder(cid), ".qwen"))
+                make(self.folder(cid))
+                turn = self.turn(cid)
+                self.assertEqual(turn["status"], "failed")
+                self.assertIn(found, turn["error"])
 
     def test_available_says_what_is_missing(self):
         with mock.patch("shutil.which", return_value=None):

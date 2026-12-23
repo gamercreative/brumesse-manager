@@ -266,6 +266,10 @@ def r_settings(req):
     changes = req.body.get("settings") or {}
     if not isinstance(changes, dict):
         return 400, {"error": "settings must be an object"}
+    if "runner_port" in changes:
+        port = changes["runner_port"]
+        if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+            return 400, {"error": "The port must be a number from 1 to 65535."}
     with settings_lock():
         cur = settings()
         new = dict(cur)
