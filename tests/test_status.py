@@ -80,6 +80,14 @@ class StatusTest(unittest.TestCase):
         self.assertTrue(all(a in st["caps"] for a in ("start:llama", "stop:ollama")))
         self.assertNotIn("gpu", st["caps"])
 
+    def test_a_linked_machine_doesnt_see_where_the_chat_repos_are(self):
+        repos = {"demo": {"path": "/Users/someone/secret", "base": "dev", "check": ["make"]}}
+        cfg = {"defaults": {"chat_repos": repos}, "machines": {}}
+        self.assertEqual(self.payload(False, cfg)[0]["settings"]["chat_repos"], repos)
+        linked = self.payload(True, cfg)[0]
+        self.assertEqual(linked["settings"]["chat_repos"], {"demo": {"base": "dev"}})
+        self.assertNotIn("secret", str(linked))
+
     def test_chat_turns_follow_the_chat_switches(self):
         cid = chat_store.create_chat("hermes", None, "", db_path=self.db)["id"]
         turn = chat_store.add_turn(cid, "secret plan", "k", db_path=self.db)["id"]

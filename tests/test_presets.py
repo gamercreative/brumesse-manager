@@ -25,7 +25,8 @@ class CleanTest(unittest.TestCase):
     def test_refuses_bad_values(self):
         for bad in ({"port": "0"}, {"port": "x"}, {"ctx": "100"}, {"parallel": "64"},
                     {"cache_k": "q9"}, {"flash_attn": "maybe"}, {"host": "a b"}, {"host": "$(id)"},
-                    {"load_mode": "MMAP;rm"}, {"temp": "hot"}, {"extra_args": "--x 'unclosed"}):
+                    {"load_mode": "MMAP;rm"}, {"temp": "hot"}, {"temp": "nan"}, {"top_p": float("inf")},
+                    {"top_k": "1e999"}, {"ctx": "inf"}, {"extra_args": "--x 'unclosed"}):
             with self.assertRaises(RuntimeError, msg=str(bad)):
                 llama.clean_preset(bad)
 

@@ -44,9 +44,12 @@ class TurnContext(object):
         chat_store.set_turn_check(self.turn["id"], check_status, db_path=self._db_path)
         self.turn["check_status"] = check_status
 
-    def set_approval(self, approval):
-        chat_store.set_turn_approval(self.turn["id"], approval, db_path=self._db_path)
-        self.turn["approval"] = approval
+    def set_approval(self, approval, answered=None):
+        """See chat_store.set_turn_approval. Returns whether the turn waits for nothing now."""
+        clear = chat_store.set_turn_approval(self.turn["id"], approval, db_path=self._db_path, answered=answered)
+        if approval is not None or clear:
+            self.turn["approval"] = approval
+        return clear
 
     def stopped(self):
         """Was Stop pressed? Agents ask this in tight loops, so the database is asked at most

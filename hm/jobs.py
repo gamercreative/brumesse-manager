@@ -43,10 +43,10 @@ class Job(object):
             self.ok = False
             self.log("Failed: %s" % e)
         finally:
-            self.running = False
             self.finished = time.time()
             self.history.append({"name": self.name, "ok": self.ok, "time": time.strftime("%H:%M")})
             del self.history[:-30]
+            self.running = False  # last: from here on another job can start and take the name
 
     def wait(self):
         while self.running or self.ok is None:

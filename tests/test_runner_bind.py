@@ -99,6 +99,11 @@ class RunnerBindTest(unittest.TestCase):
         self.assertFalse(st["listening"])
         self.assertEqual(st["error"], "waiting for a network address")
 
+    def test_a_port_that_doesnt_exist_is_told_and_doesnt_raise(self):
+        st = self.sync(runner_bind="127.0.0.1", runner_port=99999)
+        self.assertFalse(st["listening"])
+        self.assertIn("99999", st["error"])
+
     def test_off_stops_it(self):
         self.assertTrue(self.sync(runner_bind="127.0.0.1")["listening"])
         st = self.sync(runner_enabled=False)
