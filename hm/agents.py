@@ -111,7 +111,11 @@ def _you_stopped_it(url, s):
     host, port = _host(url)
     if host not in ("127.0.0.1", "localhost", "::1"):
         return False
-    st = supervise.load("ollama") if port == _host(s["ollama_api"])[1] else llama.load_state()
+    st = llama.load_state()
+    if port == _host(s["ollama_api"])[1]:
+        st = supervise.load("ollama")
+    elif port != int(((s.get("llama_presets") or {}).get(st.get("preset")) or {}).get("port") or 8080):
+        return False  # some other server, which Brumesse doesn't run
     return not st.get("want") and bool(st.get("stopped") or st.get("gave_up"))
 
 

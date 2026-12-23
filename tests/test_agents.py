@@ -154,6 +154,16 @@ class NoModelTest(AgentCase):
         self.ticks(600)
         self.assertEqual(self.open(), [])
 
+    def test_another_server_on_this_machine_is_not_an_engine_you_stopped(self):
+        self.hermes.url, self.answer = "http://127.0.0.1:9/v1", "silent"
+        llama.save_state(want=False, stopped=T0, preset="big")
+        supervise.save("ollama", want=False, stopped=T0)
+        self.ticks(600)
+        self.assertEqual(self.open(), ["Hermes has no model"])
+        config.update_settings(llama_presets={"big": {"port": 9}})
+        self.ticks(30)
+        self.assertEqual(self.open(), [])
+
     def test_a_restart_of_brumesse_keeps_the_open_alert(self):
         self.answer = "silent"
         self.ticks(300)
