@@ -87,7 +87,7 @@ def _status(remote_view=False):
         "network_exposed": bool(srv) and "0.0.0.0" in srv.get("OLLAMA_HOST", ""),
         "llama": ll,
         "engine_conflict": engines.conflict(loaded, ll, mem["total_mb"]),
-        "alerts": alerts.active(),
+        "alerts": alerts.active(remote_view),
         "job": JOB.snapshot(),
     }
     if s.get("chat_enabled") and (not remote_view or s.get("chat_remote")):  # the same guard as the chat routes

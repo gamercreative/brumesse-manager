@@ -367,3 +367,6 @@ and stop.
   outside Full mode when the chat changed Qwen Code's own settings, because those can start programs; what a check leaves
   behind is cleaned up, so it isn't in the next commit; the Mac app opens https links in the browser, which the pull request
   link needs; `chat full on|off`. The box stays open until one real run with a real model on a throwaway repo.
+- 2026-12-23, agent care: `hm/agents.py` adds the Agents panel and the alerts for an agent without a model, a job that
+  may be stuck, and a linked machine. It is what the seven days can't succeed without. Tests in `test_agents`. Left:
+  the same on the real Macs.

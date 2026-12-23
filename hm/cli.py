@@ -62,7 +62,7 @@ def print_status():
 
 
 def print_health():
-    from . import alerts, rules, sensors, supervise
+    from . import agents, alerts, rules, sensors, supervise
     s, t = settings(), sensors.read()
     for g in t["groups"]:
         print("%-16s %3.0f °C hottest, %3.0f °C average" % (g["name"], g["max"], g["avg"]))
@@ -72,6 +72,8 @@ def print_health():
                            ("gateway", "Hermes gateway", supervise.load("gateway"))):
         print("%-16s %s" % (label, "watchdog is off" if not s.get("watchdog") else "watchdog gave up" if st.get("gave_up")
                             else "watched" if st.get("want") else "not watched: not started from Brumesse"))
+    for a in agents.look(s, fresh=True):
+        print("%-16s %s" % (a["label"], agents.text(a)))
     for a in alerts.active():
         print("ALERT: %s. %s" % (a["title"], a["text"]))
     for r in rules.load(s):

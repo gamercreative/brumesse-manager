@@ -21,4 +21,4 @@ OS commands (launchctl, systemctl, sysctl, ...) belong in hm/platform/, never in
 an action or card that only some machines can do passes needs="<feature>".
 """
 
-VERSION = "2.7"
+VERSION = "2.8"

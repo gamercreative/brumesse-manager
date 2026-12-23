@@ -89,14 +89,14 @@ def start_background():
 
 # ---------------------------------------------------------------- the page
 
-def alert_items():
+def alert_items(remote=False):
     return [{"title": a["title"], "text": a["text"], "tone": a["level"],
-             "buttons": [{"do": "alert:dismiss", "arg": str(a["id"]), "label": "Dismiss"}]} for a in alerts.active()]
+             "buttons": [{"do": "alert:dismiss", "arg": str(a["id"]), "label": "Dismiss"}]} for a in alerts.active(remote)]
 
 
 @panel("health", "health-alerts", "actions", "", 10, refresh=5)
 def open_alerts(s, remote):
-    items = alert_items()
+    items = alert_items(remote)
     return {"items": items} if items else None
 
 
@@ -194,8 +194,11 @@ def rule_form(s, remote):
 
 def _save_alerts(values):
     new = {}
-    for key, name, lo, hi in (("alert_temp", "Temperature", 60, 120), ("alert_disk_gb", "Free disk space", 1, 1000)):
-        v = values.get(key)
+    for key, name, lo, hi in (("alert_temp", "Temperature", 60, 120), ("alert_disk_gb", "Free disk space", 1, 1000),
+                              ("alert_job_minutes", "Minutes without a sign of life", 5, 1440)):
+        if key not in values:
+            continue
+        v = values[key]
         if v is None or v == 0:
             new[key] = 0  # off
         elif isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
@@ -216,7 +219,9 @@ def alert_form(s, remote):
     fields = [{"key": "alert_temp", "label": "Hotter than (°C) for 5 minutes", "type": "number", "min": 0, "max": 120,
                "hint": "CPU or GPU; 0 = no alert"},
               {"key": "alert_disk_gb", "label": "Free disk space below (GB)", "type": "number", "min": 0, "max": 1000,
-               "hint": "0 = no alert"}]
+               "hint": "0 = no alert"},
+              {"key": "alert_job_minutes", "label": "Chat job silent for (minutes)", "type": "number", "min": 0, "max": 1440,
+               "hint": "0 = no alert; a slow model needs more"}]
     if "notify" in P.features:
         fields.append({"key": "notify", "label": "Notifications", "type": "toggle",
                        "hint": "off: alerts show only in this window"})

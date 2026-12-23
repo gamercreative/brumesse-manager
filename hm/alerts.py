@@ -12,6 +12,7 @@ from .registry import ARG_NAMES, ARG_RULES, action
 ARG_RULES["alert"] = re.compile(r"^[1-9][0-9]{0,9}$")
 ARG_NAMES["alert"] = "alert"
 
+LINKED = "link:"  # the key of an alert repeated from a linked machine (agents.py) starts with this
 MAX_GAP = 120  # seconds without a reading (the machine slept): "for 5 minutes" starts again
 
 
@@ -44,11 +45,13 @@ def note(key, title, text):
     store.add_event(key, "info", title, text)
 
 
-def active():
+def active(remote=False):
     """What the window and the menu bar show: [{id, level, title, text}]. Never raises: the status
-    must not depend on this file."""
+    must not depend on this file. A linked machine gets only this machine's own (remote=True): two
+    machines linked both ways would otherwise repeat each other's alerts forever."""
     try:
-        return [{k: a[k] for k in ("id", "level", "title", "text")} for a in store.open_alerts()]
+        return [{k: a[k] for k in ("id", "level", "title", "text")} for a in store.open_alerts()
+                if not (remote and a["key"].startswith(LINKED))]
     except sqlite3.Error as e:
         print("Brumesse: can't read the alerts: %s" % e, file=sys.stderr, flush=True)
         return []

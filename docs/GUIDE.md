@@ -7,7 +7,7 @@ What each part of Brumesse does. For the first steps, see the [README](../README
 | Page | What it does |
 |---|---|
 | Health | watched services, temperature, memory and swap over a day or a week, alerts, rules |
-| Overview | status cards with start/stop, settings out of sync, memory, stay awake, startup and watchdog, related processes |
+| Overview | the agents and whether their model answers, status cards with start/stop, settings out of sync, memory, stay awake, startup and watchdog, related processes |
 | llama.cpp | server status and every URL to reach it, preset editor with the exact command, benchmark |
 | Models | GGUF files with what the file contains (context, MoE, engram, MTP, vision); Ollama models with Load, Use for Hermes, Run in llama.cpp, Pull, Delete |
 | Clients | every endpoint on this machine and linked machines, a reachability test, and setup for Qwen Code, Hermes, Continue and any app |
@@ -99,9 +99,13 @@ Models Ollama stores as MLX/safetensors can't: the Models page marks them.
   its health check but is stuck on one request looks healthy to it.
 - **History**: temperature, memory and swap every 30 seconds, kept for 7 days in `health.db` in the
   state folder. The **Health** page draws them, and the Overview shows the last day of temperatures.
+- **Agents**: the Overview shows Hermes and Qwen Code, what each is doing in the chat, and whether the model it
+  uses answers. Work you start in Telegram or a terminal doesn't show there. An agent that is up without a
+  model for 3 minutes is an alert, and so is a chat job without a sign of life for 20 minutes. Brumesse
+  doesn't end that job: a slow model can be silent for long. You can change the limit on the Health page.
 - **Alerts**: the watchdog gave up, the CPU or GPU stayed above 95 °C for 5 minutes, or less than
   10 GB of disk is left. On macOS they also arrive as notifications, under the name Script Editor. The
-  Health page has a test button and the limits.
+  Health page has a test button and the limits. Alerts of a linked machine arrive here too, within a minute.
 - **Rules**: "when this, do that", from a fixed list: when the temperature, memory, swap or free disk
   space passes a limit for some minutes, tell me, stop the models, stop llama.cpp or unload Ollama's
   models. For example: stop every running model when it is above 95 °C for 5 minutes.
