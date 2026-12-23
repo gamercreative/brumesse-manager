@@ -13,7 +13,7 @@ Imports point down only. A module may import anything in a lower layer, never a 
 | 1 platform | `platform/` (`base`, `darwin`, `linux`) | everything that differs per OS |
 | 2 plumbing | `paths`, `config`, `jobs`, `registry`, `secure`, `supervise` | file locations, settings layers, actions/cards/panels, TLS for links, which services you asked for |
 | 3 engines | `system`, `gguf`, `ollama`, `llama`, `hermes`, `fans`/`smc` (Mac), `sensors` | one module per thing Brumesse runs |
-| 4 rules | `engines`, `library`, `lifecycle`, `remote`, `clients`, `processes`, `bench`, `chat_store`, `chat_agents`, `chat_worker`, `watchdog`, `health_store`, `alerts`, `rules`, `health` | built on the engines |
+| 4 rules | `engines`, `library`, `lifecycle`, `remote`, `clients`, `processes`, `bench`, `chat_store`, `chat_proc`, `chat_git`, `chat_agents`, `chat_worker`, `watchdog`, `health_store`, `alerts`, `rules`, `health` | built on the engines |
 | 5 surface | `status`, `manifest`, `server`, `cli` | what the window and the terminal call |
 | 6 UI | `ui/` | draws data from layer 5, local or linked |
 
@@ -121,6 +121,13 @@ card, button, CLI command and remote capability all disappear together.
 - **Chat** (off by default): every chat route goes through one guard. A linked machine gets in
   only while `chat_remote` is on, and Full mode is a third switch. Text from agents is shown as
   text, never as HTML.
+- **Qwen Code** works in a worktree of its own (`<state>/chat-worktrees/<chat id>`). What an agent wrote is
+  not trusted: Git gets the repository by name (`--git-dir`), never through the `.git` file in that
+  folder, and runs no hooks. Outside Full mode a turn is refused once the chat changed the files that
+  tell Qwen Code which programs to start (`.qwen/settings.json` and the like). `API_SERVER_KEY`,
+  `GH_TOKEN` and `GITHUB_TOKEN` are not in the environment of the agent or of the repo's check. Both
+  still run as the user Brumesse runs as, so the check and Full mode can reach whatever that user can.
+  Folders of this machine are taken out of every text before it is stored. Nothing in Brumesse merges.
 - **Root on Linux**: `install-linux.sh` installs a root-owned helper that writes only
   whitelisted `OLLAMA_*` values into Ollama's drop-in, and a sudoers rule that allows exactly
   that helper and `systemctl start|stop|restart ollama`. No password is ever stored.

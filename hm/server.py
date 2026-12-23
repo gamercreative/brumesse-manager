@@ -19,8 +19,8 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # Importing these registers their cards, actions, pages and panels.
-from . import (bench, chat_agents, chat_store, chat_worker, clients, fans, health, hermes, lifecycle, library, llama,  # noqa: F401
-               modules, ollama, overview, paths, registry, remote, settings_form, system)
+from . import (bench, chat_agents, chat_git, chat_store, chat_worker, clients, fans, health, hermes, lifecycle,  # noqa: F401
+               library, llama, modules, ollama, overview, paths, registry, remote, settings_form, system)
 from . import VERSION
 from .config import machine_name, save_settings, settings, settings_lock
 from .jobs import JOB
@@ -480,7 +480,8 @@ def r_chat_thread(req):
     turns = chat_store.list_turns(cid, since=since)
     last = events[-1]["seq"] if events else max(0, after)
     more = len(events) == chat_store.MAX_EVENTS_PAGE and bool(chat_store.list_events(cid, after=last, limit=1))
-    return {"chat": chat_store.public_chat(chat), "turns": turns, "events": events, "last": last, "more": more,
+    shown = dict(chat_store.public_chat(chat), git_busy=chat_git.is_busy(cid))
+    return {"chat": shown, "turns": turns, "events": events, "last": last, "more": more,
             "rev": max([t["rev"] for t in turns] + [since or 0])}
 
 
@@ -588,22 +589,38 @@ def r_chat_approve(req):
     return {"ok": True}
 
 
+def _clean_up_chats(s):
+    for chat_id, why in chat_git.clean_up(s):
+        print("Brumesse: couldn't remove everything of chat %s: %s" % (chat_id, why), file=sys.stderr, flush=True)
+
+
+def _git_refusal(s, chat, e):
+    """What went wrong in Git, without the folders of this machine."""
+    path = ((s.get("chat_repos") or {}).get(chat["repo"]) or {}).get("path")
+    return 400, {"error": chat_git.scrubber(path, chat["id"])(e)}
+
+
 @route("GET", "/api/chat/diff", remote_ok=True)
 def r_chat_diff(req):
-    _, err = _chat_guard(req)
+    s, err = _chat_guard(req)
     if err:
         return err
     cid = str(req.q("id", "") or "").strip()
     if not cid:
         return 400, {"error": "missing id"}
-    if chat_store.get_chat(cid) is None:
+    chat = chat_store.get_chat(cid)
+    if chat is None:
         return 404, {"error": "no such chat"}
-    return {"stat": "", "diff": "", "cut": False}
+    try:
+        return chat_git.diff(s, chat, stat_only=req.q("stat") == "1")
+    except chat_git.GitError as e:
+        return _git_refusal(s, chat, e)
 
 
 @route("POST", "/api/chat/pr", remote_ok=True)
 def r_chat_pr(req):
-    _, err = _chat_guard(req)
+    """Push the chat's branch and open a pull request, in the background. Brumesse never merges."""
+    s, err = _chat_guard(req)
     if err:
         return err
     cid = str(req.body.get("id") or "").strip()
@@ -614,23 +631,33 @@ def r_chat_pr(req):
         return 404, {"error": "no such chat"}
     if chat_store.has_active_turn(cid):
         return 409, {"error": "Cannot open a PR while a turn is active."}
-    return 400, {"error": "No branch to open a PR from."}
+    if chat["state"] != "open":
+        return 400, {"error": "chat is discarded"}
+    try:
+        chat_git.start_pr(s, chat)
+    except chat_git.BusyError as e:
+        return 409, {"error": str(e)}
+    except chat_git.GitError as e:
+        return _git_refusal(s, chat, e)
+    return {"started": True}
 
 
 @route("POST", "/api/chat/discard", remote_ok=True)
 def r_chat_discard(req):
-    _, err = _chat_guard(req)
+    s, err = _chat_guard(req)
     if err:
         return err
     cid = str(req.body.get("id") or "").strip()
     if not cid:
         return 400, {"error": "missing id"}
     try:
-        chat_store.discard_chat(cid)
+        chat_git.discard(cid)
     except LookupError as e:
         return 404, {"error": str(e)}
-    except RuntimeError as e:
+    except (RuntimeError, chat_git.BusyError) as e:
         return 409, {"error": str(e)}
+    # A big folder takes a while to remove. What isn't done when Brumesse stops is done at its next start.
+    threading.Thread(target=_clean_up_chats, args=(s,), daemon=True).start()
     return {"ok": True}
 
 

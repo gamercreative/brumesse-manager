@@ -307,6 +307,47 @@ const scenarios = {
     assert.ok(root.querySelector("#chatList").innerHTML.includes("No chat matches"));
   },
 
+  async a_repo_chat_shows_its_changes() {
+    const row = { ...chatRow("c1", "coder", "edit"), repo: "demo" };
+    const root = await open([row, C2], [HERMES, CODER]);
+    const bar = root.querySelector("#chatGit");
+    const chat = { id: "c1", repo: "demo", pr_url: null, git_busy: false };
+    const done = turn("t1", "one", 1, { commit_sha: "abcdef1234", check_status: "failed" });
+    await need(threadReq(), "c1 thread").answer(thread([done], { chat }));
+    assert.ok(stream(root).includes("Committed as abcdef1"), `stream: ${stream(root)}`);
+    assert.ok(!bar.classList.contains("hidden"));
+    await need(waiting("diff?id=c1&stat=1")[0], "stat").answer({ stat: " a.py | 2 +-\n 1 file changed", diff: "", cut: false });
+    assert.ok(bar.innerHTML.includes("1 file changed") && bar.innerHTML.includes("Check failed"), bar.innerHTML);
+
+    const press = async (what) => {
+      const btn = new El("button");
+      btn.dataset.git = what;
+      root.fire("click", { target: { closest: (s) => (s === "[data-git]" ? btn : null) } });
+      await settle();
+      return btn;
+    };
+    await press("diff");
+    await need(waiting("diff?id=c1")[0], "diff").answer({ stat: "", diff: "+<img src=x onerror=alert(1)>", cut: true });
+    assert.ok(bar.innerHTML.includes("+&lt;img src=x") && !bar.innerHTML.includes("<img"), bar.innerHTML);
+    await press("pr");
+    await need(waiting("/api/chat/pr")[0], "pr").answer({ started: true });
+    await need(metaReq(), "a poll right after").answer(meta([row, C2], [HERMES, CODER]));
+    await need(threadReq(), "thread").answer(thread([], { chat: { ...chat, pr_url: "https://github.com/me/x/pull/7" }, rev: 1 }));
+    assert.ok(bar.innerHTML.includes('href="https://github.com/me/x/pull/7"'), bar.innerHTML);
+
+    await poll([row, C2], [HERMES, CODER]);
+    await need(threadReq(), "thread").answer(thread([], { chat: { ...chat, pr_url: "javascript:alert(1)" }, rev: 1 }));
+    assert.ok(!bar.innerHTML.includes("javascript:"), bar.innerHTML);
+
+    const btn = await press("discard");
+    assert.equal(waiting("/api/chat/discard").length, 0, "one click discarded the chat");
+    root.fire("click", { target: { closest: (s) => (s === "[data-git]" ? btn : null) } });
+    await settle();
+    await need(waiting("/api/chat/discard")[0], "discard").answer({ ok: true });
+    need(threadReq("c2"), "the next chat");
+    assert.ok(bar.classList.contains("hidden"), "a Hermes chat has nothing to show");
+  },
+
   async the_message_box_has_a_name() {
     const root = await open([C1], [HERMES]);
     assert.ok(root.innerHTML.includes('aria-label="Message"'), `root: ${root.innerHTML}`);

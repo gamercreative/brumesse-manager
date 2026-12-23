@@ -344,3 +344,8 @@ and stop.
 - 2026-12-22, step 2.6: built and tested on Linux without a real model, Ollama, Hermes or Mac sensors. Found on the
   way and fixed: one failed restart ended the watchdog without a word, and a force-killed llama-server could still
   hold its port when the new one started.
+- 2026-12-22, step 2.1: built, on a stand-in for `qwen` that replays the captured output and on throwaway repos. Every
+  "must pass" has a test in `test_chat_git` or `test_chat_qwen`. Not in the contract, added on the way: a turn is refused
+  outside Full mode when the chat changed Qwen Code's own settings, because those can start programs; what a check leaves
+  behind is cleaned up, so it isn't in the next commit; the Mac app opens https links in the browser, which the pull request
+  link needs; `chat full on|off`. The box stays open until one real run with a real model on a throwaway repo.
