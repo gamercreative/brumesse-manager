@@ -370,3 +370,6 @@ and stop.
 - 2026-12-23, agent care: `hm/agents.py` adds the Agents panel and the alerts for an agent without a model, a job that
   may be stuck, and a linked machine. It is what the seven days can't succeed without. Tests in `test_agents`. Left:
   the same on the real Macs.
+- 2026-12-23, logbook (2.9): akram chose to build it before the joint test, with the model too. `hm/logbook.py` sorts the logs,
+  `hm/reports.py` asks the model, tests in `test_logbook` (with real llama.cpp lines) and `test_reports` (with a stand-in
+  model). Left: a real model on the real Macs, and the trial during the seven days.

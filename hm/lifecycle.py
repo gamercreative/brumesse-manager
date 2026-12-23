@@ -3,7 +3,7 @@ import sys
 import threading
 import time
 
-from . import agents, health, hermes, llama, ollama, system, watchdog
+from . import agents, health, hermes, llama, logbook, ollama, reports, system, watchdog
 from .config import settings
 from .jobs import JOB
 from .platform import P
@@ -112,3 +112,5 @@ def start_background(on_launch=True):
     threading.Thread(target=loop, daemon=True).start()
     health.start_background()  # its own thread: a slow sensor must not hold up the watchdog
     agents.start_background()  # and so must a linked machine that is off
+    logbook.start_background()
+    reports.start_background()  # a model can take minutes to answer

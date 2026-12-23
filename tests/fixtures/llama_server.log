@@ -1,0 +1,30 @@
+129.39.106.110 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.253 (> 0.100 thold), f_keep = 0.269
+129.39.117.210 I slot launch_slot_: id  0 | task 63960 | processing task, is_child = 0
+129.39.123.107 W srv         alloc:  - making room for prompt cache entry, removing oldest entry (size = 721.355 MiB)
+129.39.301.429 E srv    send_error: task id = 63960, error: request (52355 tokens) exceeds the available context size (49152 tokens), try increasing it
+129.39.301.453 I slot      release: id  0 | task 63960 | stop processing: n_tokens = 49151, truncated = 0
+129.39.301.517 W srv          stop: cancel task, id_task = 63960
+137.22.741.894 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.258 (> 0.100 thold), f_keep = 0.269
+137.22.752.537 I slot launch_slot_: id  0 | task 69408 | processing task, is_child = 0
+137.22.757.281 W srv         alloc:  - making room for prompt cache entry, removing oldest entry (size = 1102.448 MiB)
+137.24.444.010 E srv    send_error: task id = 69408, error: request (51208 tokens) exceeds the available context size (49152 tokens), try increasing it
+137.24.444.023 I slot      release: id  0 | task 69408 | stop processing: n_tokens = 49151, truncated = 0
+137.24.444.041 W srv          stop: cancel task, id_task = 69408
+138.05.313.072 W srv    operator(): got exception: {"error":{"code":400,"message":"reasoning_effort \"medium\" is not supported by the chat template, supported levels: low, high, xhigh","type":"invalid_request_error"}}
+138.05.429.854 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.999 (> 0.100 thold), f_keep = 0.269
+138.08.191.818 I slot launch_slot_: id  0 | task 69411 | processing task, is_child = 0
+141.46.704.339 I slot print_timing: id  1 | task 70758 |    graphs reused =      69045
+141.46.704.343 I slot print_timing: id  1 | task 70758 | draft acceptance = 1.00000 (    6 accepted /     6 generated), mean len =  3.00
+141.46.704.739 I slot      release: id  1 | task 70758 | stop processing: n_tokens = 274, truncated = 0
+141.51.794.728 W srv    operator(): got exception: {"error":{"code":400,"message":"reasoning_effort \"medium\" is not supported by the chat template, supported levels: low, high, xhigh","type":"invalid_request_error"}}
+141.51.887.965 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.985 (> 0.100 thold), f_keep = 0.298
+141.52.095.310 I slot launch_slot_: id  0 | task 70766 | processing task, is_child = 0
+146.02.764.682 I slot      release: id  0 | task 72729 | stop processing: n_tokens = 26507, truncated = 0
+146.03.020.742 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.824 (> 0.100 thold), f_keep = 0.900
+146.03.021.613 I slot launch_slot_: id  0 | task 73655 | processing task, is_child = 0
+146.03.134.446 W srv    operator(): got exception: {"error":{"code":400,"message":"reasoning_effort \"medium\" is not supported by the chat template, supported levels: low, high, xhigh","type":"invalid_request_error"}}
+146.03.229.624 W srv    operator(): got exception: {"error":{"code":400,"message":"reasoning_effort \"medium\" is not supported by the chat template, supported levels: low, high, xhigh","type":"invalid_request_error"}}
+146.03.240.529 W srv    operator(): got exception: {"error":{"code":400,"message":"reasoning_effort \"medium\" is not supported by the chat template, supported levels: low, high, xhigh","type":"invalid_request_error"}}
+146.03.247.510 W srv    operator(): got exception: {"error":{"code":400,"message":"reasoning_effort \"medium\" is not supported by the chat template, supported levels: low, high, xhigh","type":"invalid_request_error"}}
+146.10.884.769 I slot       select: id  1 | task -1 | selected slot by LRU, n_tokens = 274, t_last = 2594869717166
+146.10.886.963 I slot launch_slot_: id  1 | task 73657 | processing task, is_child = 0

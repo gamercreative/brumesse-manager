@@ -50,6 +50,10 @@ DEFAULTS = {
     "alert_job_minutes": 20,  # a chat job without a sign of life for this long; 0: no alert
     "notify": True,  # also as a notification of the OS, where it has them
     "rules": [],     # "when this, do that": see rules.py
+    # logbook: sort the logs into patterns, and let a local model explain what plain code can't name
+    "logbook_enabled": True,
+    "reports_enabled": False,
+    "reports_endpoint": "",  # an id from clients.endpoints(); empty: a model that already runs on this machine
     # linking machines: this one answers a configurator (the Air) on runner_bind:runner_port when enabled
     "runner_enabled": False,
     "runner_port": 8766,

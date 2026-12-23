@@ -15,6 +15,7 @@ USAGE = """Brumesse: run and watch the local model stack on this machine.
   manager.py llama-cmd [PRESET]        print the llama-server command a preset runs
   manager.py use PRESET                start llama.cpp with a preset (and make it the default)
   manager.py health                    temperatures, watched services, open alerts and rules
+  manager.py logbook [on|off]          what the logs say, and let a local model explain it (on|off)
   manager.py awake on|off              Mac: keep it running with the lid closed (asks for password)
   manager.py fans                      Mac: fan speeds and temperatures
   manager.py fans auto|PERCENT         Mac: fans back to macOS, or a fixed share of their range (asks for password)
@@ -78,6 +79,30 @@ def print_health():
         print("ALERT: %s. %s" % (a["title"], a["text"]))
     for r in rules.load(s):
         print("Rule%s: %s" % ("" if r["on"] else " (off)", rules.text(r)))
+
+
+def logbook_cmd(argv):
+    from . import logbook, logbook_page, logbook_store, reports
+    if len(argv) == 2 and argv[1] in ("on", "off"):
+        on = argv[1] == "on"
+        update_settings(reports_enabled=on, **({"logbook_enabled": True} if on else {}))
+        print("Reports by a local model: %s. A running Brumesse follows within a minute." % argv[1])
+        return 0
+    if len(argv) != 1:
+        print("Usage: manager.py logbook [on|off]", file=sys.stderr)
+        return 2
+    s, names = settings(), logbook.sources()
+    print("Logbook: %s   reports by a local model: %s   trial: %s" % (
+        "on" if s.get("logbook_enabled") else "off", "on" if s.get("reports_enabled") else "off",
+        logbook_page.trial(logbook_store.score())[0]))
+    for name, r in sorted(logbook_store.totals(names).items()):
+        print("  %-15s %d lines, %d patterns" % (name, r["lines"], r["patterns"]))
+    for r in logbook_store.reports(names + ["all"], 10):
+        print("#%d %s [%s] %s%s" % (r["id"], logbook_page.KINDS[r["kind"]], r["category"] or "-",
+                                    r["cause"] or r["example"] or "", " (%s)" % r["verdict"] if r["verdict"] else ""))
+        if r["suggestion"]:
+            print("    " + reports.SUGGESTIONS.get(r["suggestion"], ""))
+    return 0
 
 
 def _run(key, arg=None):
@@ -446,6 +471,8 @@ def main(argv):
     if cmd == "health":
         print_health()
         return 0
+    if cmd == "logbook":
+        return logbook_cmd(argv)
     if cmd == "runner":
         return runner_cmd(argv)
     if cmd == "pair":

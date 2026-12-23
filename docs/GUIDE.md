@@ -110,6 +110,25 @@ Models Ollama stores as MLX/safetensors can't: the Models page marks them.
   space passes a limit for some minutes, tell me, stop the models, stop llama.cpp or unload Ollama's
   models. For example: stop every running model when it is above 95 °C for 5 minutes.
 
+## Logbook: what the logs say
+
+Every minute Brumesse reads the new lines of the llama.cpp, Ollama, Hermes and Brumesse logs and sorts them into
+patterns: lines that differ only in numbers, paths and addresses count as one. The **Logbook** page shows the errors
+and warnings of the last 7 days that way, and a **report** when one is new, comes 3 times in 24 hours, or comes far
+more often in an hour than usual. The logs stay files; the logbook is `logbook.db` in the state folder and keeps 90 days.
+Passwords and keys it recognises are replaced before a line is stored.
+
+- **Causes it knows**, such as a request that doesn't fit in the context, are named by plain code.
+- **A model for the others**: switch on **Let a model explain** on the page, or run `manager.py logbook on`. It uses
+  the model that already runs on this machine, or one you pick on a linked machine, and never loads one. It waits until
+  no chat job runs and the model had 5 quiet minutes, and writes at most 12 reports in 24 hours. After 8:00 it also sums
+  up the day, if something went wrong. The model has no tools: a report is text, and nothing happens because of it.
+- **Right or wrong**: mark each report. A line whose cause you marked right isn't reported again, and the model sees
+  your verdicts the next time. The page counts them: the model passes its trial with 80% right of at least 20.
+- **Categories**: the model picks one, or adds one when none fits. You can rename and merge the added ones.
+- `llama-server.log` is moved to `llama-server.log.1` when it passes 100 MB, which replaces the older one.
+- On Linux, logs that only live in the systemd journal aren't read yet.
+
 ## What Apply does
 
 - Writes the Hermes model settings with `hermes config set`: provider, base URL, model, context,
@@ -144,6 +163,7 @@ Run the other server on another port: `OLLAMA_HOST=127.0.0.1:11435 ollama serve`
 ```bash
 python3 manager.py status            # what runs, memory, settings out of sync
 python3 manager.py health            # temperatures, watched services, alerts and rules
+python3 manager.py logbook [on|off]  # what the logs say; on|off: let a local model explain it
 python3 manager.py up | down         # Start all / Stop all
 python3 manager.py start llama       # start|stop|restart ollama, model, llama, gateway, desktop
 python3 manager.py use "qwen4"       # run a llama.cpp preset and make it the default
