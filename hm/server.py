@@ -830,6 +830,7 @@ class RunnerHandler(_Base):
 
 
 RUNNER_SYNC_EVERY = 15  # seconds: how soon `manager.py runner on|off` or Tailscale coming up takes effect
+APPROVAL_CHECK_EVERY = 15  # seconds between two looks for requests that waited too long
 
 
 def _keep_runner_in_sync():
@@ -842,6 +843,16 @@ def _keep_runner_in_sync():
             print("Brumesse: runner sync failed: %s" % e, file=sys.stderr, flush=True)
 
 
+def _keep_denying_unanswered():
+    """Also while chat is being turned off: a turn that still runs may be waiting."""
+    while True:
+        time.sleep(APPROVAL_CHECK_EVERY)
+        try:
+            chat_worker.deny_unanswered()
+        except Exception as e:
+            print("Brumesse: looking for unanswered requests failed: %s" % e, file=sys.stderr, flush=True)
+
+
 def serve(port, open_browser=False, background=True):
     ALLOWED_HOSTS.update({"127.0.0.1:%d" % port, "localhost:%d" % port})
     srv = ThreadingHTTPServer(("127.0.0.1", port), LocalHandler)
@@ -851,6 +862,7 @@ def serve(port, open_browser=False, background=True):
     remote.sync_runner(RunnerHandler, s)
     _sync_chat(s)
     threading.Thread(target=_keep_runner_in_sync, daemon=True).start()
+    threading.Thread(target=_keep_denying_unanswered, daemon=True).start()
     if background:
         lifecycle.start_background()
     if open_browser:

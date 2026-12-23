@@ -69,3 +69,10 @@ Choices that had a real alternative, oldest first. Three lines each: what, why, 
 - What: the pairing code carries the runner's certificate fingerprint and the device's own key. Rights are per device.
 - Why: nobody on the Wi-Fi can read a link, and one machine can be shut out without linking the others again.
 - What else: Tailscale only, client certificates, trusting the first certificate seen. All in `docs/adr/0001-links.md`.
+
+## A request nobody answers is denied after 60 minutes (2026-12-23)
+
+- What: when an agent asks for approval, the request gets a time. After it, Brumesse answers "deny" as the button would.
+- Why: nothing may run only because nobody was there, and one waiting request holds up the queue for everyone.
+- What else: wait forever, or stop the whole turn. A denied agent can still finish and say what it couldn't do.
+- The clock keeps going while the machine sleeps, so an old request is denied soon after it wakes.

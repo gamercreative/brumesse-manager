@@ -170,6 +170,58 @@ class ChatWorkerTest(unittest.TestCase):
         )(chat_store.get_turn(t_deny["id"], db_path=self.db)))
         self.assertEqual(failed["error"], "denied")
 
+    def _waiting(self, w, key="k1"):
+        c = chat_store.create_chat("echo", None, "edit", db_path=self.db)
+        t = chat_store.add_turn(c["id"], "approve:rm -rf x", key, db_path=self.db)
+        w.wake()
+        return _wait_until(lambda: (
+            lambda tr: tr if tr["status"] == "waiting_approval" else None
+        )(chat_store.get_turn(t["id"], db_path=self.db)))
+
+    def test_an_unanswered_request_is_denied_after_the_wait(self):
+        w, _ = self._start_worker()
+        turn = self._waiting(w)
+        expires = turn["approval"]["expires"]
+        self.assertAlmostEqual(expires, time.time() + 3600, delta=30)
+        w.deny_unanswered(now=expires - 1)
+        self.assertEqual(chat_store.get_turn(turn["id"], db_path=self.db)["status"], "waiting_approval")
+        w.deny_unanswered(now=expires)
+        done = _wait_until(lambda: (
+            lambda tr: tr if tr["status"] == "failed" else None
+        )(chat_store.get_turn(turn["id"], db_path=self.db)))
+        self.assertEqual(done["error"], "denied")
+        said = _wait_until(lambda: [e["text"] for e in chat_store.list_events(turn["chat_id"], db_path=self.db)
+                                    if e["kind"] == "warning"])
+        self.assertEqual(said, ["Denied automatically: nobody answered within 60 minutes."])
+
+    def test_a_request_read_again_keeps_its_time_and_a_new_one_gets_the_full_wait(self):
+        w, _ = self._start_worker()
+        turn = self._waiting(w)
+
+        def ask(request_id, now):
+            with mock.patch.object(chat_store.time, "time", return_value=now):
+                chat_store.set_turn_approval(turn["id"], {"request_id": request_id}, db_path=self.db)
+            return chat_store.get_turn(turn["id"], db_path=self.db)["approval"]["expires"]
+        self.assertEqual(ask("req-1", 5e9), turn["approval"]["expires"])
+        self.assertEqual(ask("req-2", 5e9), 5e9 + 3600)
+        chat_agents.get_agent("echo").approve({"id": turn["id"], "approval": {"request_id": "req-1"}}, "req-1", "deny")
+        _wait_until(lambda: chat_store.get_turn(turn["id"], db_path=self.db)["status"] == "failed")
+
+    def test_a_deny_that_fails_is_said_once_and_tried_again(self):
+        w, _ = self._start_worker()
+        turn = self._waiting(w)
+        late, agent = turn["approval"]["expires"], chat_agents.get_agent("echo")
+        err = io.StringIO()
+        with mock.patch.object(agent, "approve", side_effect=RuntimeError("gateway gone")) as approve, \
+                contextlib.redirect_stderr(err):
+            w.deny_unanswered(now=late)
+            w.deny_unanswered(now=late)
+        self.assertEqual([c.args[1:] for c in approve.call_args_list], [("req-1", "deny")] * 2)
+        self.assertEqual(err.getvalue().count("gateway gone"), 1)
+        self.assertEqual(chat_store.get_turn(turn["id"], db_path=self.db)["status"], "waiting_approval")
+        w.deny_unanswered(now=late)
+        _wait_until(lambda: chat_store.get_turn(turn["id"], db_path=self.db)["status"] == "failed")
+
     def test_stop_during_a_run_keeps_the_lock_and_takes_no_new_turn(self):
         agent = _GateAgent()
         self.addCleanup(agent.gate.set)

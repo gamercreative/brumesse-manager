@@ -12,6 +12,7 @@ from . import paths
 
 TURN_STATUSES = ("queued", "running", "waiting_approval", "done", "failed", "stopped", "interrupted")
 ACTIVE_STATUSES = ("queued", "running", "waiting_approval")
+APPROVAL_WAIT = 60 * 60  # seconds: a request nobody answers for this long is denied
 TERMINAL_STATUSES = ("done", "failed", "stopped", "interrupted")
 EVENT_KINDS = ("text", "tool", "tool_result", "status", "check", "warning")
 
@@ -527,13 +528,22 @@ def set_turn_run(turn_id, run_id, db_path=None):
         conn.execute("UPDATE turns SET run_id = ?, rev = %s WHERE id = ?" % _NEXT_REV, (run_id, turn_id))
 
 
+def _same_request(a, b):
+    return all(a.get(k) == b.get(k) for k in ("request_id", "execution_generation"))
+
+
 def set_turn_approval(turn_id, approval, db_path=None):
+    """Save what an agent asks for, or None once it is answered. `expires` is added here, so that a
+    request that is read again keeps its time and a new one gets the full wait."""
     now = time.time()
     with connect(db_path) as conn, _tx(conn):
-        row = conn.execute("SELECT chat_id, status FROM turns WHERE id = ?", (turn_id,)).fetchone()
+        row = conn.execute("SELECT chat_id, status, approval FROM turns WHERE id = ?", (turn_id,)).fetchone()
         if row is None:
             raise LookupError("no such turn")
         if approval is not None:
+            old = _turn_dict(row)["approval"]
+            known = old and _same_request(old, approval) and old.get("expires")
+            approval = dict(approval, expires=known or now + APPROVAL_WAIT)
             new_status = "waiting_approval" if row["status"] == "running" else row["status"]
             conn.execute(
                 "UPDATE turns SET approval = ?, status = ?, rev = %s WHERE id = ?" % _NEXT_REV,
@@ -546,6 +556,15 @@ def set_turn_approval(turn_id, approval, db_path=None):
                 (new_status, turn_id),
             )
         conn.execute("UPDATE chats SET updated = ? WHERE id = ?", (now, row["chat_id"]))
+
+
+def expired_approvals(now=None, db_path=None):
+    """The turns whose request has waited too long."""
+    now = time.time() if now is None else now
+    with connect(db_path) as conn:
+        rows = conn.execute("SELECT * FROM turns WHERE status = 'waiting_approval'").fetchall()
+    turns = [_turn_dict(r) for r in rows]
+    return [t for t in turns if t["approval"] and now >= t["approval"].get("expires", now + 1)]
 
 
 def finish_turn(turn_id, status, answer=None, error=None, db_path=None):
