@@ -1,0 +1,14 @@
+name: An idea
+description: Something Brumesse could do, or do better
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do?
+      description: The situation you are in, more than the button you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you do it now?
