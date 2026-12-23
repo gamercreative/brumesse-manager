@@ -13,7 +13,7 @@ import time
 import urllib.parse
 import urllib.request
 
-from . import paths
+from . import paths, supervise
 from .config import settings, update_settings
 from .platform import P
 from .registry import action, component
@@ -235,23 +235,28 @@ def start(log, restart=False):
     old_pid = old["pid"]
     if old_pid and not restart:
         log("Ollama is already running (pid %d)." % old_pid)
+        supervise.save("ollama", want=True, gave_up=False)  # you want it up: the watchdog may look after it
         require_app_answers(s)
         return
     if old_pid or old["loaded"]:
-        stop(log)
+        stop(log, by_user=False)
+    supervise.save("ollama", want=False)  # until it is up: the watchdog must not start it a second time
     log("Starting Ollama...")
     P.service("ollama", "start", env=desired_env(s), log=log)
     for _ in range(60):
         pid = server_pid()
         if pid and pid != old_pid and any(r["managed"] for r in listeners(s)) and version(s):
             log("Ollama is up (pid %d)." % pid)
+            supervise.save("ollama", want=True, gave_up=False)
             require_app_answers(s)
             return
         time.sleep(1)
     raise RuntimeError("The managed Ollama server did not start listening within 60s")
 
 
-def stop(log):
+def stop(log, by_user=True):
+    if by_user:
+        supervise.save("ollama", want=False, gave_up=False, stopped=time.time())
     log("Stopping Ollama...")
     P.service("ollama", "stop", log=log)
     log("Ollama stopped.")
@@ -363,7 +368,7 @@ def set_hermes_model(log, name):
 
 action("start:ollama", scope="engine", label="Start Ollama")(lambda log: start(log))
 action("restart:ollama", scope="engine", label="Restart Ollama")(lambda log: start(log, restart=True))
-action("stop:ollama", scope="engine", label="Stop Ollama")(stop)
+action("stop:ollama", scope="engine", label="Stop Ollama")(lambda log: stop(log))
 action("start:model", scope="engine", label="Load the Hermes model")(lambda log: load_model(log))
 action("restart:model", scope="engine", label="Reload the Hermes model")(
     lambda log: (unload_models(log), load_model(log)))

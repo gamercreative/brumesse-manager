@@ -54,7 +54,7 @@ def _admin(command):
 class Darwin(Platform):
     name = "darwin"
     os_label = "macOS"
-    features = frozenset({"fans", "gpu_limit", "stay_awake", "hermes_desktop", "autostart"})
+    features = frozenset({"fans", "gpu_limit", "stay_awake", "hermes_desktop", "autostart", "notify"})
     init_name = "launchd"
     process_kinds = (("manager", r"^/.*\.app/Contents/MacOS/(Brumesse|HermesManager)$"),
                      ("ollama-app", RE_OLLAMA_MAIN),
@@ -171,6 +171,19 @@ class Darwin(Platform):
             return {"installed": True, "running": bool(pid), "loaded": bool(pid), "pid": pid}
         return super().service_state(name)
 
+    def service_failed(self, name):
+        if name == "ollama":  # the app without its server is a crash; quitting the app takes both
+            return self.service_state(name)["loaded"]
+        if name == "hermes-gateway":
+            code, out = run(["launchctl", "print", "gui/%d/%s" % (os.getuid(), GATEWAY_LABEL)], timeout=10)
+            if code != 0:
+                return False  # unloaded: `hermes gateway stop`
+            if re.search(r"last terminating signal = Terminated", out):
+                return False  # asked to stop
+            last = re.search(r"last exit code = (\d+)", out)
+            return int(last.group(1)) != 0 if last else None
+        return super().service_failed(name)
+
     def service(self, name, verb, env=None, log=print):
         if verb == "restart":
             self.service(name, "stop", log=log)
@@ -211,6 +224,11 @@ class Darwin(Platform):
             time.sleep(0.5)
         run(["pkill", "-f", RE_OLLAMA_APP_ANY])
         for _ in range(20):
+            if not _pid(RE_OLLAMA_APP_SERVER):
+                return
+            time.sleep(0.5)
+        run(["pkill", "-KILL", "-f", RE_OLLAMA_APP_ANY])  # a hung server doesn't react to anything less
+        for _ in range(10):
             if not _pid(RE_OLLAMA_APP_SERVER):
                 return
             time.sleep(0.5)
@@ -279,6 +297,14 @@ class Darwin(Platform):
 
     def open_url(self, url):
         subprocess.Popen(["open", url])
+
+    def notify(self, title, text):
+        """The words travel as arguments, so nothing in them can become AppleScript."""
+        code, out = run(["osascript", "-e", "on run argv",
+                         "-e", "display notification (item 2 of argv) with title (item 1 of argv)",
+                         "-e", "end run", title, text], timeout=10)
+        if code != 0:
+            raise RuntimeError(out or "osascript failed")
 
     def migrate(self, log=print):
         """Before 2.1 the app was called Hermes Manager: move its state and login item, once."""

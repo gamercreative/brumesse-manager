@@ -32,6 +32,16 @@ class DarwinTest(unittest.TestCase):
             st = self.p.service_state("hermes-gateway")
         self.assertEqual(st, {"installed": True, "running": True, "loaded": True, "pid": 12900})
 
+    def test_a_crash_and_a_clean_stop_differ(self):
+        for code, out, failed in ((113, "", False), (0, "state = not running\nlast exit code = 0", False),
+                                  (0, "state = not running\nlast exit code = 1", True),
+                                  (0, "last terminating signal = Terminated: 15", False),
+                                  (0, "last exit code = (never exited)", None)):
+            with self.run_with({("launchctl", "print"): (code, out)}):
+                self.assertIs(self.p.service_failed("hermes-gateway"), failed, out)
+        with self.run_with():
+            self.assertIs(self.p.service_failed("ollama"), False)  # the whole app is gone: you quit it
+
     def test_ollama_not_running(self):
         with self.run_with() as fake:
             st = self.p.service_state("ollama")

@@ -65,6 +65,10 @@ class Platform(object):
         """Memory one model (weights, KV cache, compute buffers) may use: RAM minus room for the OS."""
         return max(0, self.total_ram_mb() - 3072)
 
+    def temperatures(self):
+        """[{group: "CPU"/"GPU"/"SSD"/"Other", c}] where the OS lists its sensors (Macs: see fans.py)."""
+        return []
+
     # ------------------------------------------------------------ network
 
     def lan_ip(self):
@@ -108,6 +112,11 @@ class Platform(object):
     def service_state(self, name):
         """{installed, running, loaded, pid}: loaded means some part of it is up (an app still quitting)."""
         return {"installed": False, "running": False, "loaded": False, "pid": None}
+
+    def service_failed(self, name):
+        """Of a service that isn't running: True when it crashed, False when it was stopped cleanly
+        (someone wanted that), None when the OS doesn't say or is still restarting it."""
+        return None
 
     def service_env(self, name, keys):
         """The environment the service starts with, for the given keys ("" when unset)."""
@@ -184,6 +193,9 @@ class Platform(object):
 
     def open_url(self, url):
         webbrowser.open(url)
+
+    def notify(self, title, text):
+        raise NotSupported("This machine has no notifications.")
 
     def migrate(self, log=print):
         """One-time moves from older layouts. Returns what moved."""

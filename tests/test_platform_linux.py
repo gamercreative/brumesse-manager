@@ -81,6 +81,23 @@ class LinuxTest(unittest.TestCase):
             self.assertEqual(self.p.service_state("ollama"),
                              {"installed": False, "running": False, "loaded": False, "pid": None})
 
+    def test_a_crash_and_a_clean_stop_differ(self):
+        for state, failed in (("failed", True), ("inactive", False), ("activating", None)):
+            with self.fake({("systemctl", "show", "ollama.service"): (0, "ActiveState=" + state),
+                            ("systemctl", "--user", "show", "hermes-gateway.service"): (0, "ActiveState=" + state)}):
+                self.assertIs(self.p.service_failed("ollama"), failed)
+                self.assertIs(self.p.service_failed("hermes-gateway"), failed)
+
+    def test_temperatures_by_driver(self):
+        """Hand-written to the kernel's hwmon interface, like the other fixtures here."""
+        files = {"/hw/0/name": "coretemp", "/hw/0/temp1_input": "47000", "/hw/0/temp2_input": "51500",
+                 "/hw/1/name": "nvme", "/hw/1/temp1_input": "38850", "/hw/2/name": "acpitz",
+                 "/hw/2/temp1_input": "-273000", "/hw/2/temp2_input": "", "/hw/2/temp3_input": "27800"}
+        with mock.patch.object(self.p, "read", lambda path: files[path] + "\n"), \
+                mock.patch.object(self.p, "glob", lambda pattern: sorted(f for f in files if f.endswith("_input"))):
+            self.assertEqual([(r["group"], r["c"]) for r in self.p.temperatures()],
+                             [("CPU", 47.0), ("CPU", 51.5), ("SSD", 38.9), ("Other", 27.8)])
+
     def test_gateway_unit_name_per_hermes_home(self):
         with mock.patch.dict(os.environ, {"HERMES_HOME": "/home/me/.hermes"}):
             self.assertEqual(self.p.gateway_unit(), "hermes-gateway.service")

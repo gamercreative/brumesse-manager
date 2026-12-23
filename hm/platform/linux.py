@@ -8,6 +8,7 @@ Reading its state, environment and log needs no root.
 llama-server runs in a transient systemd user unit (systemd-run --user), so restarting the
 brumesse.service user unit can't take the model down with it.
 """
+import glob
 import json
 import os
 import re
@@ -45,6 +46,11 @@ def _unit_state(unit, user):
             "loaded": active in ("active", "activating", "deactivating", "reloading"), "pid": pid}
 
 
+# What the kernel's sensor drivers are called -> the group the window shows (others: "Other").
+HWMON_GROUPS = {"coretemp": "CPU", "k10temp": "CPU", "zenpower": "CPU", "cpu_thermal": "CPU",
+                "amdgpu": "GPU", "nouveau": "GPU", "i915": "GPU", "xe": "GPU", "nvme": "SSD", "drivetemp": "SSD"}
+
+
 class Linux(Platform):
     name = "linux"
     os_label = "Linux"
@@ -64,6 +70,9 @@ class Linux(Platform):
                 return f.read()
         except OSError:
             return ""
+
+    def glob(self, pattern):
+        return sorted(glob.glob(pattern))
 
     def make_paths(self):
         config = os.environ.get("XDG_CONFIG_HOME") or os.path.join(self.home, ".config")
@@ -112,6 +121,20 @@ class Linux(Platform):
         return {"cpu": cpu, "model": model, "os": pretty.group(1) if pretty else "Linux %s" % os.uname().release,
                 "ram_gb": self.total_ram_mb() // 1024, "memory": self.memory_model}
 
+    def temperatures(self):
+        """/sys/class/hwmon: one folder per chip with its driver's `name`, and temp<N>_input in
+        thousandths of a degree."""
+        rows = []
+        for path in self.glob("/sys/class/hwmon/hwmon*/temp*_input"):
+            raw = self.read(path).strip()
+            if not re.fullmatch(r"-?\d+", raw):
+                continue  # a sensor that is asleep or missing answers with an error
+            c = int(raw) / 1000.0
+            if 5 < c < 130:  # unconnected sensors read nonsense
+                chip = self.read(os.path.join(os.path.dirname(path), "name")).strip()
+                rows.append({"group": HWMON_GROUPS.get(chip, "Other"), "c": round(c, 1)})
+        return rows
+
     # ------------------------------------------------------------ network
 
     def lan_ip(self):
@@ -148,6 +171,11 @@ class Linux(Platform):
         if name == "hermes-gateway":
             return _unit_state(self.gateway_unit(), user=True)
         return super().service_state(name)
+
+    def service_failed(self, name):
+        unit, user = {"ollama": (OLLAMA_UNIT, False), "hermes-gateway": (self.gateway_unit(), True)}.get(name, (None, None))
+        state = _show(unit, user, "ActiveState").get("ActiveState") if unit else None
+        return {"failed": True, "inactive": False}.get(state)  # activating: systemd is on it
 
     def _helper(self, *args):
         if not os.path.exists(HELPER):

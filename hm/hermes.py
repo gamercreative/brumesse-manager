@@ -10,7 +10,7 @@ import re
 import time
 import urllib.parse
 
-from . import paths
+from . import paths, supervise
 from .config import settings
 from .platform import P
 from .registry import action, component
@@ -134,7 +134,9 @@ def gateway_start(log, restart=False):
             raise RuntimeError(out)
     elif gw["running"] and not restart:
         log("Gateway is already running (pid %s)." % gw["pid"])
+        supervise.save("gateway", want=True, gave_up=False)  # you want it up: the watchdog may look after it
         return
+    supervise.save("gateway", want=False)  # until it is up: the watchdog must not start it a second time
     verb = "restart" if gw["running"] else "start"
     log("Gateway %s..." % verb)
     code, out = run([hermes_bin(), "gateway", verb], timeout=180)
@@ -143,12 +145,14 @@ def gateway_start(log, restart=False):
     for _ in range(30):
         if gateway_state()["running"]:
             log("Gateway is running (pid %s)." % gateway_state()["pid"])
+            supervise.save("gateway", want=True, gave_up=False)
             return
         time.sleep(1)
     raise RuntimeError("Gateway did not come up; check the gateway log.")
 
 
 def gateway_stop(log):
+    supervise.save("gateway", want=False, gave_up=False, stopped=time.time())
     log("Stopping gateway...")
     code, out = run([hermes_bin(), "gateway", "stop"], timeout=120)
     if code != 0:

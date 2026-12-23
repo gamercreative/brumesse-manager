@@ -14,6 +14,7 @@ USAGE = """Brumesse: run and watch the local model stack on this machine.
   manager.py bench llama               time the running llama.cpp server
   manager.py llama-cmd [PRESET]        print the llama-server command a preset runs
   manager.py use PRESET                start llama.cpp with a preset (and make it the default)
+  manager.py health                    temperatures, watched services, open alerts and rules
   manager.py awake on|off              Mac: keep it running with the lid closed (asks for password)
   manager.py fans                      Mac: fan speeds and temperatures
   manager.py fans auto|PERCENT         Mac: fans back to macOS, or a fixed share of their range (asks for password)
@@ -58,6 +59,23 @@ def print_status():
         print("Not in sync with your settings:")
         for d in st["drift"]:
             print("  [%s] %s: have %s, want %s" % (d["where"], d["key"], d["have"], d["want"]))
+
+
+def print_health():
+    from . import alerts, rules, sensors, supervise
+    s, t = settings(), sensors.read()
+    for g in t["groups"]:
+        print("%-16s %3.0f °C hottest, %3.0f °C average" % (g["name"], g["max"], g["avg"]))
+    if t["error"]:
+        print(t["error"])
+    for key, label, st in (("llama", "llama.cpp", llama.load_state()), ("ollama", "Ollama", supervise.load("ollama")),
+                           ("gateway", "Hermes gateway", supervise.load("gateway"))):
+        print("%-16s %s" % (label, "watchdog is off" if not s.get("watchdog") else "watchdog gave up" if st.get("gave_up")
+                            else "watched" if st.get("want") else "not watched: not started from Brumesse"))
+    for a in alerts.active():
+        print("ALERT: %s. %s" % (a["title"], a["text"]))
+    for r in rules.load(s):
+        print("Rule%s: %s" % ("" if r["on"] else " (off)", rules.text(r)))
 
 
 def _run(key, arg=None):
@@ -398,6 +416,9 @@ def main(argv):
     cmd = argv[0]
     if cmd == "status":
         print_status()
+        return 0
+    if cmd == "health":
+        print_health()
         return 0
     if cmd == "runner":
         return runner_cmd(argv)

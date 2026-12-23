@@ -1,13 +1,13 @@
-"""Start all / Stop all / Apply, start at login, and the llama.cpp watchdog."""
+"""Start all / Stop all / Apply, start at login, and what runs in the background."""
+import sys
 import threading
 import time
 
-from . import hermes, llama, ollama, paths, system
+from . import health, hermes, llama, ollama, system, watchdog
 from .config import settings
 from .jobs import JOB
 from .platform import P
 from .registry import action
-from .util import stamp
 
 
 @action("apply", scope="system", label="Apply settings")
@@ -94,41 +94,7 @@ action("login:on", scope="system", label="Start at login", needs="autostart")(la
 action("login:off", scope="system", label="Don't start at login", needs="autostart")(lambda log: P.autostart(False, log))
 
 
-# ---------------------------------------------------------------- watchdog + launch
-
-WATCH_EVERY = 10
-MAX_RESTARTS = 3          # within RESTART_WINDOW seconds, then give up until you start it again
-RESTART_WINDOW = 600
-
-
-def _note(msg):
-    try:
-        with open(paths.LLAMA_LOG, "a") as f:
-            f.write("=== watchdog %s: %s\n" % (stamp(), msg))
-    except OSError:
-        pass
-
-
-def watchdog_tick():
-    s = settings()
-    if not s.get("watchdog"):
-        return
-    st = llama.load_state()
-    if not st.get("want") or st.get("gave_up") or JOB.running or llama.procs():
-        return
-    recent = [t for t in st.get("restarts", []) if time.time() - t < RESTART_WINDOW]
-    if len(recent) >= MAX_RESTARTS:
-        llama.save_state(gave_up=True, want=False)
-        _note("llama.cpp crashed %d times in %d minutes; not restarting it again." % (len(recent), RESTART_WINDOW // 60))
-        return
-    llama.save_state(restarts=recent + [time.time()])
-    _note("llama.cpp is not running but should be; restarting preset %s." % st.get("preset"))
-
-    def restart(log):
-        log("Watchdog: llama.cpp stopped unexpectedly; restarting preset %s." % st.get("preset"))
-        llama.start(log, name=st.get("preset"))
-    JOB.start("watchdog: restart llama.cpp", restart)
-
+# ---------------------------------------------------------------- at launch: Start all, then the loops
 
 def start_background(on_launch=True):
     def loop():
@@ -139,8 +105,9 @@ def start_background(on_launch=True):
                 JOB.start("launch: start all", up)
         while True:
             try:
-                watchdog_tick()
+                watchdog.tick()
             except Exception as e:  # never let the watchdog take the server down
-                _note("watchdog error: %s" % e)
-            time.sleep(WATCH_EVERY)
+                print("Brumesse: watchdog error: %s" % e, file=sys.stderr, flush=True)
+            time.sleep(watchdog.WATCH_EVERY)
     threading.Thread(target=loop, daemon=True).start()
+    health.start_background()  # its own thread: a slow sensor must not hold up the watchdog

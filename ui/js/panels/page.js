@@ -8,8 +8,9 @@ import table from "./table.js";
 import form, { values as formValues } from "./form.js";
 import log from "./log.js";
 import actions from "./actions.js";
+import chart, { wire as wireCharts } from "./chart.js";
 
-const RENDERERS = { meter, stats, cards, table, form, log, actions };
+const RENDERERS = { meter, stats, cards, table, form, log, actions, chart };
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 
@@ -84,6 +85,7 @@ export function makePage(desc, scope) {
         `<section class="${BARE.has(p.type) ? "" : "glass panel"}" data-panel="${esc(p.id)}" hidden></section>`).join("")
         : `<div class="empty">Nothing to show here.</div>`;
       el.onclick = (e) => { const b = e.target.closest("[data-submit]"); if (b && !b.disabled) submit(b); };
+      wireCharts(el, () => panels.filter((p) => p.type === "chart").forEach(draw));
       panels.forEach((p) => {
         load(p);
         const every = Number(p.refresh);
