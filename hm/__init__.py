@@ -11,6 +11,8 @@ Modules, roughly in dependency order:
   engines                               rules between engines (one engine at a time)
   library                               GGUF files + Ollama models, tuned llama.cpp presets
   processes, lifecycle, clients, remote everything built on top of the engines
+  logbook_store, logbook, reports,      the logs sorted into patterns, reports about them, and the
+  logbook_page                          page for both
   chat_store, chat_proc, chat_git,      chats and turns, running programs for them, their branches,
   chat_agents, chat_worker              the agents, and the queue
   status, server, cli                   what the window and the terminal talk to
@@ -21,4 +23,4 @@ OS commands (launchctl, systemctl, sysctl, ...) belong in hm/platform/, never in
 an action or card that only some machines can do passes needs="<feature>".
 """
 
-VERSION = "2.8"
+VERSION = "2.9"

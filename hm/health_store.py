@@ -106,5 +106,11 @@ def open_alerts(dismissed=False):
     return _read("SELECT * FROM alerts WHERE ended IS NULL%s ORDER BY id DESC" % ("" if dismissed else " AND dismissed = 0"))
 
 
+def alerts_between(since, until):
+    """What was wrong on this machine in that time, oldest first."""
+    return _read("SELECT title, created FROM alerts WHERE created <= ? AND COALESCE(ended, ?) >= ? ORDER BY id LIMIT 20",
+                 (until, until, since))
+
+
 def alerts(limit=30):
     return _read("SELECT * FROM alerts ORDER BY id DESC LIMIT ?", (limit,))

@@ -76,3 +76,15 @@ Choices that had a real alternative, oldest first. Three lines each: what, why, 
 - Why: nothing may run only because nobody was there, and one waiting request holds up the queue for everyone.
 - What else: wait forever, or stop the whole turn. A denied agent can still finish and say what it couldn't do.
 - The clock keeps going while the machine sleeps, so an old request is denied soon after it wakes.
+
+## The logs stay files, and a logbook in SQLite holds what they say (2.9, 2026-12-23)
+
+- What: every minute new log lines become patterns with a count per hour. Only warnings and errors are kept as text.
+- Why: 1,658 real llama.cpp lines are 28 kinds of line. Counting them needs no model, and a restart must not lose them.
+- What else: every line in the database (about 40 times bigger for the same answers), or a cache in memory.
+
+## A model explains only what plain code can't name, and has no tools (2.9, 2026-12-23)
+
+- What: off by default, on the local network only, when the model is idle. Its answer has a fixed form or is thrown away.
+- Why: log lines can hold text from anywhere, so a line must never be able to make something happen.
+- What else: let it act on what it finds. First it has to be right: 80% of at least 20 reports you marked.

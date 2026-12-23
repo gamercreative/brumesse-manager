@@ -13,7 +13,7 @@ Imports point down only. A module may import anything in a lower layer, never a 
 | 1 platform | `platform/` (`base`, `darwin`, `linux`) | everything that differs per OS |
 | 2 plumbing | `paths`, `config`, `jobs`, `registry`, `secure`, `supervise` | file locations, settings layers, actions/cards/panels, TLS for links, which services you asked for |
 | 3 engines | `system`, `gguf`, `ollama`, `llama`, `hermes`, `fans`/`smc` (Mac), `sensors` | one module per thing Brumesse runs |
-| 4 rules | `engines`, `library`, `lifecycle`, `remote`, `clients`, `processes`, `bench`, `chat_store`, `chat_proc`, `chat_git`, `chat_agents`, `chat_worker`, `watchdog`, `health_store`, `alerts`, `rules`, `health`, `agents` | built on the engines |
+| 4 rules | `engines`, `library`, `lifecycle`, `remote`, `clients`, `processes`, `bench`, `chat_store`, `chat_proc`, `chat_git`, `chat_agents`, `chat_worker`, `watchdog`, `health_store`, `alerts`, `rules`, `health`, `agents`, `logbook_store`, `logbook`, `reports`, `logbook_page` | built on the engines |
 | 5 surface | `status`, `manifest`, `server`, `cli` | what the window and the terminal call |
 | 6 UI | `ui/` | draws data from layer 5, local or linked |
 
@@ -322,6 +322,8 @@ hm/
   health.py sensors.py  the Health page and its loop; temperatures of any machine
   health_store.py alerts.py rules.py  a week of readings (SQLite), alerts, "when this, do that"
   agents.py           the agents: their model, their jobs, and the alerts about them
+  logbook_store.py logbook.py  the logs as patterns, counts and events (SQLite), and what deserves a report
+  reports.py logbook_page.py  a local model that explains them, without tools; the Logbook page
   remote.py           runner (answers linked machines) and links (the Macs this one controls)
   clients.py          endpoints and client setup (Qwen Code, Hermes)
   chat_store.py chat_worker.py chat_agents.py  chats and turns (SQLite), the queue, the agents
