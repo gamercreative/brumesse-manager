@@ -61,10 +61,11 @@ async function everyPage(page) {
       const view = document.querySelector("#view");
       return view.innerText.trim() && !/Loading…|Looking for engines…|Reading the sensors…/.test(view.innerText);
     }, null, { timeout: 20000 });
-    if (id === "devices" && await page.locator("#keyNew").count()) {
-      await page.click("#keyReveal");
-      await page.waitForFunction(() => document.querySelector("#keyReveal").textContent === "Hide");
-      await page.click("#keyNew");  // the first click only asks: its longest label
+    if (id === "devices") {
+      await page.fill('#deviceForm [name="name"]', "Air");
+      await page.click("#deviceAdd");
+      await page.locator("#codeDone").waitFor();
+      await page.click("#devicesList [data-revoke]");  // the first click only asks: its longest label
     }
     for (const width of [1200, 900]) {
       await page.setViewportSize({ width, height: 820 });

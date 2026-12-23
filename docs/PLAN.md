@@ -286,7 +286,7 @@ and stop.
   `_chat_guard`. The status payload gets `chat_turns`. `tellApp({badge, notes})` in `core.js` reaches the Mac app.
   A page drops an answer that was asked for before a switch, and takes no clicks while the switch is out.
   Still to try on a Mac: notifications, the menu-bar count and copying inside the app window.
-- [ ] **2.4 Safe links** (`work/links`, version 2.7). `docs/adr/0001-links.md` first, for review. One key per linked
+- [x] **2.4 Safe links** (`work/links`, version 2.7). `docs/adr/0001-links.md` first, for review. One key per linked
   device with `may` = view, engine, chat; the device id is signed; the old shared key gets view and
   engine only; encryption with a self-signed certificate whose fingerprint travels in the pairing code
   and is checked before anything is sent, with no fallback to plain HTTP. Must pass: revoked key 401;
@@ -329,3 +329,8 @@ and stop.
 - 2026-12-22, phase 2.3: built in the cloud, so the Swift part is only type-checked by CI. Found on the way and fixed: a late
   answer of the last machine could also land on Models, Benchmark, Fans, Logs and every panel, not only llama.cpp; a second
   click on a copy button left it saying "Copied" for good; it also said so when nothing was copied.
+- 2026-12-22, phase 2.4: built from `docs/adr/0001-links.md`, tests in `tests/test_links.py`. A link from before 2.7 has no
+  fingerprint, so the other machine proves its certificate with the shared key they already have; only a random number is
+  sent before that. Tried with two copies on loopback, each on 2.5.1 and on 2.7. Changed tests, because the behaviour
+  changed: `test_runner_http` and `test_chat_http` (TLS, `hmac-v2`, a device with the chat right), `test_runner_bind` (no
+  shared key is made), `test_registry` (new route names) and `test_one_click_counts_once` (Revoke instead of "New key").

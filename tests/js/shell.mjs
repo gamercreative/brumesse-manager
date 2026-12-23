@@ -31,10 +31,11 @@ const scenarios = {
     await start("devices", "logs");
     for (const id of ["devices", "logs", "devices"]) await openPage(id);
     const button = new El("button");
-    await click(document.querySelector("#view"), "#keyNew", button);
-    assert.equal(waiting("/api/devices/key/new").length, 0, "one click skipped the confirmation");
-    await click(document.querySelector("#view"), "#keyNew", button);
-    assert.equal(waiting("/api/devices/key/new").length, 1, "the second click didn't confirm");
+    button.dataset.revoke = "0a0b0c0d";
+    await click(document.querySelector("#view"), "[data-revoke]", button);
+    assert.equal(waiting("/api/devices/revoke").length, 0, "one click skipped the confirmation");
+    await click(document.querySelector("#view"), "[data-revoke]", button);
+    assert.equal(waiting("/api/devices/revoke").length, 1, "the second click didn't confirm");
   },
 
   async benchmark_waits_for_its_data() {

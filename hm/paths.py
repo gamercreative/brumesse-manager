@@ -18,6 +18,7 @@ STATE_DIR = P.paths["state"]
 LLAMA_STATE = os.path.join(STATE_DIR, "llama.json")
 BENCH_PATH = os.path.join(STATE_DIR, "bench.json")
 REMOTE_PATH = os.path.join(STATE_DIR, "remote.json")
+LINK_IDENTITY = os.path.join(STATE_DIR, "link-identity.pem")  # the runner's certificate and private key
 CHAT_DB = os.path.join(STATE_DIR, "chat.db")
 CHAT_WORKTREES = os.path.join(STATE_DIR, "chat-worktrees")
 

@@ -76,17 +76,18 @@ requests (the Pro, a Linux box); a *configurator* controls it (the Air, the one 
 **A Mac runner:**
 
 1. On the Pro: **Devices → Let other machines control this one** → on. The Pro now answers on
-   port 8766 (change it there) and shows a **pairing key** and the addresses to use. macOS may
-   ask whether Python may accept incoming connections: allow it.
-2. On the Air: **Devices → Control another machine** → enter one of the Pro's addresses
-   (`akrams-MacBook-Pro.local`, its Tailscale IP, or its Wi-Fi IP) and the key → **Link**.
+   port 8766 (change it there). macOS may ask whether Python may accept incoming connections: allow it.
+2. Still on the Pro: **Add a device**. Name it (Air), choose what it may use, and copy the
+   **pairing code**. It is shown once.
+3. On the Air: **Devices → Control another machine** → enter one of the Pro's addresses
+   (`akrams-MacBook-Pro.local`, its Tailscale IP, or its Wi-Fi IP) and the code → **Link**.
 
 **A Linux runner** (after *Setting up a Linux machine*), over SSH:
 
     python3 manager.py runner on   # listens on this machine's Tailscale address, port 8766
-    python3 manager.py pair        # prints the address and the pairing key to enter on the Air
+    python3 manager.py pair Air    # prints the address and the pairing code to enter on the Air
 
-Then on the Air: **Devices → Control another machine**, with that address and key.
+Then on the Air: **Devices → Control another machine**, with that address and code.
 
 The sidebar then has a switch: **This machine | Pro | lab-main**. With a linked machine selected,
 the sidebar is that machine's: it describes its own pages (GET `/api/manifest`), so Overview,
@@ -109,27 +110,43 @@ What the Air may do on a linked machine (the Devices page lists every action):
   Ollama logs.
 - **Only on that machine itself**: settings, GPU memory limit, stay awake, start at login, Start
   all / Stop all, Apply, deleting models, which model Hermes uses, the Hermes desktop app, killing
-  processes, pairing keys and client setup.
+  processes, linking devices and client setup.
 - Presets edited from the Air may only use model files inside the linked machine's models folder
   or Ollama's storage, and their **extra arguments** can only be changed on that machine, because
   llama-server arguments can name any file or folder.
 
-Security: the runner only listens when you turn it on, and every request must be signed with the
-pairing key (HMAC-SHA256 over the method, path, time, a one-time nonce and the body). The key
-itself never crosses the network, a captured request can't be replayed, and wrong signatures are
-slowed down. Linked machines must run Brumesse 2.2 or later. The key stays in each machine's
-state folder (`remote.json`, mode 600: `~/Library/Application Support/Brumesse` on a Mac,
-`~/.local/state/brumesse` on Linux), never in `config.json`, and the window never sends it to the
-page: the Air's manager adds it when it forwards a request. **New key** (or `manager.py pair
---new`) unlinks every machine at once. Over Tailscale the traffic is encrypted; over Wi-Fi it is
-plain HTTP, so link over Wi-Fi only on networks you trust.
+Every device has its own key and its own rights, and you can **Revoke** one without touching the
+others (or `manager.py devices revoke NAME`):
+
+| Right | What it allows |
+|---|---|
+| Look (`view`) | see status, models, benchmarks and the llama.cpp and Ollama logs. Always on |
+| Engines (`engine`) | everything under *Allowed* above. On unless you untick it |
+| Chat (`chat`) | use the Chat page here, once `chat remote on` is set too. Off unless you tick it |
+
+Security: the runner only listens when you turn it on, and only speaks TLS, so nobody on the network
+can read what passes. The pairing code holds the fingerprint of the runner's certificate; the Air
+checks it on every connection and sends nothing to a machine that doesn't match. Every request is also
+signed with the device's key (HMAC-SHA256 over the device, method, path, time, a one-time nonce and
+the body), so it can't be changed or replayed. Treat a pairing code like a password. Keys stay in each
+machine's state folder (`remote.json` and `link-identity.pem`, mode 600: `~/Library/Application
+Support/Brumesse` on a Mac, `~/.local/state/brumesse` on Linux), never in `config.json`, and the window
+never gets them. The reasons behind all this are in [docs/adr/0001-links.md](docs/adr/0001-links.md).
+
+This covers Brumesse's own link. Apps that use a model directly (Qwen Code, Hermes on the Air) still
+talk to llama.cpp or Ollama in plain HTTP, so use those over Tailscale or on a network you trust.
+
+**Updating from 2.6 or older:** update both machines. An older window can't talk to a 2.7 runner, or
+the other way round, and says which one to update. Links you already had then move over by themselves,
+without chat; they show up as **Older links**. Better: add each machine as a device, link it again with
+its code, and revoke *Older links*.
 
 ## Chat (preview)
 
 The Chat page talks to **Hermes** on this machine or on a linked one. It is off by default:
 
     python3 manager.py chat on          # the Chat page appears in the window
-    python3 manager.py chat remote on   # linked machines may chat here too
+    python3 manager.py chat remote on   # linked machines with the Chat right may chat here too
 
 The Hermes gateway needs its API server: put an `API_SERVER_KEY` of at least 16 characters in
 `~/.hermes/.env` and restart the gateway. Every message goes into one queue and runs one at a time,

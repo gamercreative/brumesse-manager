@@ -41,9 +41,11 @@ class ScopeTest(unittest.TestCase):
 
     def test_remote_routes_never_include_settings_or_keys(self):
         remote_paths = {path for (method, path), (fn, ok) in server.ROUTES.items() if ok}
-        for path in ("/api/settings", "/api/devices", "/api/devices/key/new", "/api/devices/link",
+        for path in ("/api/settings", "/api/devices", "/api/devices/add", "/api/devices/rights",
+                     "/api/devices/revoke", "/api/devices/link",
                      "/api/form", "/api/clients/qwen", "/api/clients/hermes"):
             self.assertNotIn(path, remote_paths)
+            self.assertIn(path, {p for _, p in server.ROUTES})
 
 
 if __name__ == "__main__":
