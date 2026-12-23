@@ -11,9 +11,9 @@ Imports point down only. A module may import anything in a lower layer, never a 
 |---|---|---|
 | 0 base | `util` | run commands, HTTP, JSON files |
 | 1 platform | `platform/` (`base`, `darwin`, `linux`) | everything that differs per OS |
-| 2 plumbing | `paths`, `config`, `jobs`, `registry` | file locations, settings layers, actions/cards/panels |
-| 3 engines | `system`, `gguf`, `ollama`, `llama`, `hermes`, `fans`/`smc` (Mac) | one module per thing Brumesse runs |
-| 4 rules | `engines`, `library`, `lifecycle`, `remote`, `clients`, `processes`, `bench`, `chat_store`, `chat_agents`, `chat_worker` | built on the engines |
+| 2 plumbing | `paths`, `config`, `jobs`, `registry`, `secure`, `supervise` | file locations, settings layers, actions/cards/panels, TLS for links, which services you asked for |
+| 3 engines | `system`, `gguf`, `ollama`, `llama`, `hermes`, `fans`/`smc` (Mac), `sensors` | one module per thing Brumesse runs |
+| 4 rules | `engines`, `library`, `lifecycle`, `remote`, `clients`, `processes`, `bench`, `chat_store`, `chat_proc`, `chat_git`, `chat_agents`, `chat_worker`, `watchdog`, `health_store`, `alerts`, `rules`, `health` | built on the engines |
 | 5 surface | `status`, `manifest`, `server`, `cli` | what the window and the terminal call |
 | 6 UI | `ui/` | draws data from layer 5, local or linked |
 
@@ -35,6 +35,9 @@ Imports point down only. A module may import anything in a lower layer, never a 
 | `paths` | `config`, `state`, `logs`, `legacy_state` folders |
 | `service(name, verb, env=None, log=print)` | start/stop/restart a service this OS runs for us (`ollama`, `hermes-desktop`) |
 | `service_state(name)` | `{installed, running, pid}` (`ollama`, `hermes-gateway`, `hermes-desktop`) |
+| `service_failed(name)` | of a service that is down: `True` it crashed, `False` it was stopped cleanly, `None` the OS is still restarting it or doesn't say |
+| `temperatures()` | `[{group, c}]` from the OS (Linux: `/sys/class/hwmon`; Macs use `fans`/`smc`) |
+| `notify(title, text)` | a notification, when `notify` is in `features` |
 | `service_env(name, keys)` / `set_service_env(name, env, log)` | environment the service starts with (launchctl / systemd drop-in) |
 | `read_log(source, lines)`, `service_log_find(name, needle)` | text of a log that may live in a file or in the journal; the first line of a service's log containing `needle` |
 | `spawn(unit, argv, log_path)` | start a detached server that survives a Brumesse restart; returns its pid |
@@ -56,7 +59,7 @@ card, button, CLI command and remote capability all disappear together.
   file can still be copied between machines. Migrated once from the repo's `config.json`, or,
   when git already deleted that, from the last committed copy in git history if it names this
   machine. `settings_lock()` is held from reading the settings to saving them.
-- State (pairing key, links, llama state, benchmarks): `~/Library/Application Support/Brumesse/`
+- State (devices and links, the runner's certificate, llama state, benchmarks): `~/Library/Application Support/Brumesse/`
   and `~/.local/state/brumesse/`. Logs: `~/Library/Logs`, `~/.local/state/brumesse/logs`.
 
 ## Manifest (Phase E)
@@ -77,7 +80,7 @@ card, button, CLI command and remote capability all disappear together.
   entry; `@registry.panel(page, id, type, title, order, refresh=, remote=, save=, needs=)` on a
   function `data(settings, remote) -> dict` adds a panel. `GET /api/panel?id=<id>` serves the
   data (`null` hides the panel for now). Ids are lowercase `[a-z0-9_-]`, checked when registered.
-- **Types**: `meter`, `stats`, `cards`, `table`, `form`, `log`, `actions`
+- **Types**: `meter`, `stats`, `cards`, `table`, `form`, `log`, `actions`, `chart`
   (`registry.PANEL_TYPES`; each has one renderer in `ui/js/panels/`, data shapes at the top of
   each file). A panel's buttons name actions (`{"action": "stop:llama"}`), actions with an
   argument (`{"do": "proc:kill", "arg": "4242"}`) or pages (`{"page": "settings"}`); the
@@ -89,7 +92,7 @@ card, button, CLI command and remote capability all disappear together.
   machine's local pages (Clients, Devices); rebuilds it on every switch, without a reload;
   refetches a machine's manifest on switch and when its version changes; waits at most 1.5 s
   for it, so an offline machine never freezes the switch. It escapes every string, only draws
-  the seven types, only draws icons from `ICONS` in `core.js` (anything else becomes a cube),
+  the eight types, only draws icons from `ICONS` in `core.js` (anything else becomes a cube),
   and drops pages whose id doesn't pass the same check as the server's. An unknown panel type
   or custom page shows "needs a newer Brumesse in this window". A machine without a manifest
   (2.4 and older) gets the fixed pages it always had, and Settings stays this machine's.
@@ -102,11 +105,15 @@ card, button, CLI command and remote capability all disappear together.
 
 - **Window server**: 127.0.0.1 only, Host header allow-list (stops DNS rebinding), a per-run
   token on every `/api/` call. Only `/` and `/ui/` are served without it.
-- **Runner** (off by default): every request is HMAC-SHA256 signed with the pairing key
-  (method, path with query, timestamp, nonce, body hash); 60 s window; a nonce is remembered
-  only after a valid signature. The key lives in the state folder (0600), never in settings,
-  never in the page. Routes are local-only unless marked `remote_ok`; actions are `engine`
-  (a linked machine may run them) or `system` (only on the machine itself).
+- **Runner** (off by default): TLS only, with a self-signed certificate whose fingerprint the
+  pairing code carries and the configurator checks before it sends a request. Every request is
+  HMAC-SHA256 signed with the device's own key (device id, method, path with query, timestamp,
+  nonce, body hash); 60 s window; a nonce is remembered only after a valid signature. Keys live in
+  the state folder (0600), never in settings, never in the page. See `docs/adr/0001-links.md`.
+- **Rights**: routes are local-only unless marked `remote_ok`. `_Base.dispatch` then checks the
+  device's rights: `chat` for `/api/chat*`, `engine` for any other POST, `view` for any other GET.
+  A new route gets this without asking. Actions are `engine` (a device with that right may run
+  them) or `system` (only on the machine itself).
 - **Bind**: `runner_bind` = `tailscale` (Linux default), `lan` (this machine's address on the
   local network; works since 2.5.1), `0.0.0.0` or an address. If the wanted address is missing
   (Tailscale down, no network yet), the runner retries every 15 s and says so. It follows an
@@ -114,6 +121,13 @@ card, button, CLI command and remote capability all disappear together.
 - **Chat** (off by default): every chat route goes through one guard. A linked machine gets in
   only while `chat_remote` is on, and Full mode is a third switch. Text from agents is shown as
   text, never as HTML.
+- **Qwen Code** works in a worktree of its own (`<state>/chat-worktrees/<chat id>`). What an agent wrote is
+  not trusted: Git gets the repository by name (`--git-dir`), never through the `.git` file in that
+  folder, and runs no hooks. Outside Full mode a turn is refused once the chat changed the files that
+  tell Qwen Code which programs to start (`.qwen/settings.json` and the like). `API_SERVER_KEY`,
+  `GH_TOKEN` and `GITHUB_TOKEN` are not in the environment of the agent or of the repo's check. Both
+  still run as the user Brumesse runs as, so the check and Full mode can reach whatever that user can.
+  Folders of this machine are taken out of every text before it is stored. Nothing in Brumesse merges.
 - **Root on Linux**: `install-linux.sh` installs a root-owned helper that writes only
   whitelisted `OLLAMA_*` values into Ollama's drop-in, and a sudoers rule that allows exactly
   that helper and `systemctl start|stop|restart ollama`. No password is ever stored.
@@ -123,11 +137,28 @@ card, button, CLI command and remote capability all disappear together.
 - `chat_turns` (id, chat, title and status of recent turns) is in the status payload only under the same
   switches as the chat routes: `chat_enabled`, and `chat_remote` for a linked machine.
 
+## Health (watchdog, history, alerts, rules)
+
+- **Two loops.** `watchdog.tick()` every 10 s and `health.tick()` every 30 s, each in its own thread,
+  so a slow sensor never delays a restart. All restarts go through `JOB`, like a button: one at a time,
+  visible in the activity panel. While a job runs the watchdog looks at nothing.
+- **Wanted, not running.** A service is watched from the moment Brumesse started it (`want`) until you
+  stop it. A clean stop outside Brumesse counts as yours: `P.service_failed()` tells it from a crash.
+- **Silence, not slowness.** Any HTTP answer means alive; 503 (loading) and a growing llama log mean
+  busy. Only no answer at all, 6 looks in a row (gateway: 12), is a hang. The gateway is judged only
+  after its optional API server answered once from the same process.
+- **Giving up.** 3 restarts without 10 healthy minutes in between. "3 in 10 minutes" would never be
+  reached by a big model that needs minutes to load each time.
+- **Alerts** have a key: one problem is one alert and one notification. A limit has a margin on the
+  way back, so a value that hovers around it doesn't alert twice.
+- **Rules** are data: a condition and an action from fixed lists in `rules.py`. A linked machine can
+  see them and can dismiss alerts, but can't add or change a rule.
+
 ## Where I disagree with the plan, and other decisions
 
 1. **HMAC is already done.** The plan lists HMAC signing as future work; the overnight run
    built it and the review fixed it. It stays: the key no longer crosses Wi-Fi in the clear.
-   Per-device keys and an admin scope are still future work.
+   Per-device keys and rights came in 2.7 (`docs/adr/0001-links.md`); an admin scope is still future work.
 2. **Mac runner keeps binding 0.0.0.0.** The Air reaches the Pro over Wi-Fi today
    (`192.168.1.125`); a Tailscale-only default on macOS would break that link. Linux defaults to
    Tailscale as asked.

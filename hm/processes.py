@@ -4,7 +4,7 @@ import re
 import signal
 import time
 
-from . import hermes, llama, ollama
+from . import hermes, llama, ollama, supervise
 from .config import settings
 from .platform import P
 
@@ -149,7 +149,9 @@ def stop_unit(log, unit_id, force=False):
                                 ", ".join(map(str, unit["pids"]))))
     kind = unit["kind"]
     if kind == "llama-server":
-        llama.save_state(want=False)  # stopped on purpose: the watchdog must not bring it back
+        llama.save_state(want=False, gave_up=False, stopped=time.time())  # stopped on purpose: the watchdog must not bring it back
+    if kind in ("ollama-app", "ollama-server") and unit["managed"]:
+        supervise.save("ollama", want=False, gave_up=False, stopped=time.time())
     if not force:
         # Use each app's own clean shutdown where one exists.
         if unit["managed"]:

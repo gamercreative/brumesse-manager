@@ -415,6 +415,26 @@ tr.err td { color: var(--text-2); }
 .slider input[type=range] { flex: 1; accent-color: var(--accent); }
 .trend .lchart { width: 100%; }
 
+/* ---------------------------------------------------------------- lines over time (panels/chart.js) */
+
+.tline-tabs { margin-bottom: 10px; }
+.tline { outline: none; }
+.tline:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+.tline-plot { position: relative; height: 150px; margin: 8px 8px 24px 36px; }
+.tline-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.tline-plot path { fill: none; vector-effect: non-scaling-stroke; }
+.tline-plot .grid { stroke: var(--grid); stroke-width: 1; }
+.tline-plot .limit { stroke: var(--bad); stroke-width: 1; }
+.tline-plot .ln { stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ytick, .xtick, .limit-text { position: absolute; font-size: 11px; line-height: 1; color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ytick { right: calc(100% + 8px); transform: translateY(-50%); }
+.xtick { top: calc(100% + 9px); transform: translateX(-50%); }
+.limit-text { left: 4px; transform: translateY(-14px); }
+.tline .cross { position: absolute; top: 0; bottom: 0; width: 1px; height: auto; border-radius: 0; background: var(--ink-2); pointer-events: none; }
+.tline .tip { top: 4px; min-width: 110px; }
+.tline .cross[hidden], .tline .tip[hidden] { display: none; }
+.tline .legend b { color: var(--ink); }
+
 /* ---------------------------------------------------------------- activity + toasts */
 
 .activity {
@@ -561,6 +581,22 @@ details.chat-tools summary { cursor: pointer; color: var(--text-2); font-weight:
 .chat-box-row textarea {
   flex: 1; resize: vertical; min-height: 40px; max-height: 160px; font: 13px/1.45 var(--font);
 }
+
+/* What a chat with a repo has changed (pages/chat_git.js) */
+.chat-git {
+  padding: 8px 16px; border-bottom: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 8px;
+  max-height: 60%; min-height: 0; flex: none;
+}
+.chat-git-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.chat-git-btns { display: flex; gap: 8px; margin-left: auto; }
+.chat-git-total { font-size: 12px; color: var(--text-2); }
+.chat-git-link { font-size: 12px; color: var(--accent); }
+.chat-diff-stat { margin: 0; flex: none; max-height: 96px; overflow: auto; font: 11.5px/1.45 var(--mono); }
+.chat-diff { margin: 0; flex: 1; min-height: 60px; overflow: auto; white-space: pre; font: 11.5px/1.5 var(--mono); }
+.chat-diff .add { color: var(--ok); }
+.chat-diff .del { color: var(--bad); }
+.chat-diff .at { color: var(--accent); }
+.chat-diff .file { font-weight: 600; }
 
 /* ---------------------------------------------------------------- narrow windows */
 

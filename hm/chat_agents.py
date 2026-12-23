@@ -3,17 +3,22 @@ import http.client
 import json
 import os
 import queue
+import re
+import shlex
+import shutil
 import threading
 import time
 import urllib.error
 import urllib.request
 
-from . import chat_store, hermes, paths
+from . import chat_git, chat_proc, chat_store, hermes, paths
+from .config import settings
 
 MODES = ("ask", "edit", "full")
 MODE_LABELS = {"ask": "Ask", "edit": "Edit", "full": "Full"}
 # What a gateway that is down, restarting or answering nonsense can raise.
 _GATEWAY_ERRORS = (urllib.error.URLError, http.client.HTTPException, OSError, ValueError)
+SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")  # never something that reads as an option
 LOST_CONTACT = "Lost contact with Hermes. The run may still be going on the gateway."
 
 
@@ -597,16 +602,212 @@ class HermesAgent(Agent):
         raise RuntimeError(_safe_error_detail(data, raw, "Hermes API rejected approval (HTTP %d)." % status))
 
 
+def _short(text, limit):
+    text = str(text or "").strip()
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def _tool_line(name, args):
+    """One line that says what a tool call is about: "edit: hm/util.py"."""
+    args = args if isinstance(args, dict) else {}
+    if name == "tool_call" and args.get("name"):  # Qwen Code's way to call a tool it loads on demand
+        return _tool_line(str(args["name"]), args.get("arguments"))
+    for key in ("command", "file_path", "path", "pattern", "query", "url", "skill", "description"):
+        if isinstance(args.get(key), str) and args[key].strip():
+            return "%s: %s" % (name, _short(args[key], 300))
+    return "%s: %s" % (name, _short(json.dumps(args, ensure_ascii=False), 300)) if args else name
+
+
+class _QwenOutput(object):
+    """Turns the lines of `qwen --output-format stream-json` into chat events."""
+
+    def __init__(self, ctx, emit):
+        self.ctx, self.emit = ctx, emit
+        self.events = 0
+        self.texts, self.tools = [], {}
+        self.result = None
+
+    def line(self, line):
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            return
+        if not isinstance(ev, dict):
+            return
+        self.events += 1
+        sid = ev.get("session_id")
+        if isinstance(sid, str) and SESSION_ID.fullmatch(sid) and sid != self.ctx.chat.get("session_id"):
+            self.ctx.set_session(sid)  # at once: a turn that is cut off can then still be continued
+        if ev.get("type") == "result":
+            self.result = ev
+            return
+        if ev.get("type") not in ("assistant", "user"):
+            return
+        message = ev.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        for block in content if isinstance(content, list) else ():
+            if isinstance(block, dict):
+                self._block(block, of_helper=bool(ev.get("parent_tool_use_id")))
+
+    def _block(self, block, of_helper):
+        kind = block.get("type")
+        if kind == "text" and not of_helper and str(block.get("text") or "").strip():
+            text = str(block["text"])
+            self.emit("text", ("\n\n" if self.texts else "") + text)
+            self.texts.append(text)
+        elif kind == "tool_use":
+            name = str(block.get("name") or "tool")
+            self.tools[block.get("id")] = name
+            self.emit("tool", _tool_line(name, block.get("input")))
+        elif kind == "tool_result":
+            text = block.get("content")
+            if isinstance(text, list):
+                text = "\n".join(str(b.get("text") or "") for b in text if isinstance(b, dict))
+            failed = bool(block.get("is_error"))
+            line = "%s (%s)" % (self.tools.get(block.get("tool_use_id"), "tool"), "error" if failed else "ok")
+            text = _short(text, 2000 if failed else 500)
+            self.emit("tool_result", "%s: %s" % (line, text) if text else line)
+
+    def answer(self):
+        return "\n\n".join(self.texts)
+
+
 class QwenAgent(Agent):
+    """Runs Qwen Code in the chat's own worktree, commits what it changed and runs the repo's check."""
     name = "qwen"
     label = "Qwen Code"
     needs_repo = True
+    APPROVAL = {"ask": "plan", "edit": "auto-edit", "full": "yolo"}
+
+    def __init__(self, stop_grace=chat_proc.STOP_GRACE, check_timeout=600, db_path=None):
+        self.stop_grace, self.check_timeout, self.db_path = stop_grace, check_timeout, db_path
 
     def available(self, s):
-        return False, "Qwen Code chat isn't built yet."
+        if not shutil.which("qwen"):
+            return False, "Qwen Code is not installed on this machine."
+        if not shutil.which("git"):
+            return False, "Git is not installed on this machine."
+        if not s.get("chat_repos"):
+            return False, "Add a repo on that machine first: manager.py chat repo add NAME PATH"
+        return True, ""
+
+    def recover(self, turn):
+        """Qwen Code may have outlived Brumesse: end it, and keep the work it did."""
+        chat_proc.end_tagged(turn.get("run_id"))
+        chat = chat_store.get_chat(turn["chat_id"], db_path=self.db_path)
+        if chat["mode"] == "ask" or turn.get("commit_sha") or not chat.get("base_sha"):
+            return
+        ws = chat_git.Workspace(chat_git.repo_info(settings(), chat["repo"]), chat["id"])
+        if ws.ready():
+            sha = ws.commit(ws.tip() or chat["base_sha"], chat_git.commit_message(turn["prompt"], chat["id"]))
+            if sha:
+                chat_store.set_turn_commit(turn["id"], sha, db_path=self.db_path)
 
     def run(self, ctx):
-        return Result(False, error="Qwen Code chat runner is not implemented yet.")
+        chat, mode = ctx.chat, ctx.chat["mode"]
+        scrub = str
+        try:
+            # Asked again now: the settings may have changed while the turn was waiting.
+            if mode not in self.APPROVAL:
+                return Result(False, error="unknown mode")
+            if mode == "full" and not ctx.settings.get("chat_allow_full"):
+                return Result(False, error="Full mode is disabled on this machine.")
+            repo = chat_git.repo_info(ctx.settings, chat["repo"])
+            scrub = chat_git.scrubber(repo["path"], chat["id"])
+
+            def emit(kind, text):
+                ctx.emit(kind, scrub(text))
+            ws = chat_git.Workspace(repo, chat["id"])
+            if not chat.get("base_sha"):
+                ctx.set_git(ws.branch, ws.folder, ws.start_point(lambda text: emit("warning", text), ctx.stopped))
+            ws.prepare(chat["base_sha"], ctx.stopped)
+            if mode != "full":
+                changed = ws.changed_settings(chat["base_sha"])
+                if changed:
+                    return Result(False, error="This chat changed files that tell Qwen Code which programs to start (%s). "
+                                  "Brumesse doesn't run it again with them outside Full mode. Look at the changes, "
+                                  "then start a new chat." % ", ".join(changed[:5]))
+            start = ws.tip()
+            try:
+                res = self._ask(ctx, ws, emit)
+            finally:
+                sha = self._commit(ctx, ws, start, emit) if mode != "ask" else None
+            if sha and repo["check"] and not ctx.stopped():
+                self._check(ctx, ws, repo["check"], emit)
+        except chat_git.Stopped:
+            return Result(False, status="stopped")
+        except (RuntimeError, OSError) as e:
+            return Result(False, error=scrub(e))
+        res.answer, res.error = scrub(res.answer), scrub(res.error)
+        return res
+
+    def _commit(self, ctx, ws, start, emit):
+        try:
+            sha = ws.commit(start, chat_git.commit_message(ctx.turn["prompt"], ctx.chat["id"]))
+        except (RuntimeError, OSError) as e:
+            emit("warning", "The changes are still in the chat's folder, but couldn't be committed. %s" % e)
+            return None
+        if sha:
+            ctx.set_commit(sha)
+        return sha
+
+    def _qwen(self, ctx, ws, out, session):
+        argv = ["qwen", "--output-format", "stream-json", "--approval-mode", self.APPROVAL[ctx.chat["mode"]],
+                "--max-session-turns", "60", "--chat-recording"]
+        if session:
+            argv += ["--resume", session]
+        return chat_proc.run_group(argv, cwd=ws.folder, env=chat_proc.clean_env(), text=ctx.turn["prompt"],
+                                   on_line=out.line, on_start=lambda pid: ctx.set_run(chat_proc.tag(pid)),
+                                   stopped=ctx.stopped, grace=self.stop_grace)
+
+    def _ask(self, ctx, ws, emit):
+        out, session = _QwenOutput(ctx, emit), ctx.chat.get("session_id")
+        if session and not SESSION_ID.fullmatch(session):
+            session = None
+        end = self._qwen(ctx, ws, out, session)
+        if session and not out.events and end.code and not end.stopped:
+            # It ended before it began, as it does when it no longer has the session.
+            emit("warning", "Qwen Code couldn't continue its last session, so it starts without the earlier messages.")
+            end = self._qwen(ctx, ws, out, None)
+        if end.stopped:
+            return Result(False, answer=out.answer(), status="stopped")
+        r = out.result
+        if r is None:
+            why = _short("\n".join(end.tail[-20:]), 1500) if not out.events else ""
+            return Result(False, answer=out.answer(), error="Qwen Code ended early (exit code %s). %s" % (end.code, why))
+        if r.get("is_error"):
+            err = r.get("error")
+            msg = (err.get("message") if isinstance(err, dict) else err) or r.get("result") or "Qwen Code failed."
+            return Result(False, answer=out.answer(), error=_short(msg, 2000))
+        answer = r.get("result") if isinstance(r.get("result"), str) else ""
+        if answer and not out.texts:
+            emit("text", answer)
+        return Result(True, answer=answer or out.answer())
+
+    def _check(self, ctx, ws, command, emit):
+        """Run the repo's own check on what was just committed. It never changes how the turn ended."""
+        shown = " ".join(shlex.quote(c) for c in command)
+        emit("status", "Running the check: " + shown)
+        try:
+            end = chat_proc.run_group(command, cwd=ws.folder, env=chat_proc.clean_env(), stopped=ctx.stopped,
+                                      on_start=lambda pid: ctx.set_run(chat_proc.tag(pid)),
+                                      timeout=self.check_timeout, grace=self.stop_grace)
+        except OSError as e:
+            end = chat_proc.Outcome(127, [str(e)])
+        if not end.stopped:
+            how = "passed" if end.ok else "failed"
+            if end.timed_out:
+                how_long = "Check failed: it took longer than %d minutes." % (self.check_timeout // 60)
+            else:
+                how_long = "Check passed." if end.ok else "Check failed (exit code %s)." % end.code
+            tail = "\n".join(end.tail)
+            room = chat_store.EVENT_MAX - 1000
+            emit("check", how_long + "\n" + (tail if len(tail) <= room else "…" + tail[-room:]))
+            ctx.set_check(how)
+        try:
+            ws.restore()
+        except (RuntimeError, OSError) as e:
+            emit("warning", "Couldn't tidy up after the check. %s" % e)
 
 
 class EchoAgent(Agent):

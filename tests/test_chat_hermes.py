@@ -713,11 +713,6 @@ class AgentRulesTest(unittest.TestCase):
         out = self._list_with_stubs({}, echo=True)
         self.assertIn("echo", out)
 
-    def test_qwen_unavailable_until_built(self):
-        with mock.patch("shutil.which", return_value="/usr/bin/qwen"):
-            ok, msg = chat_agents.QwenAgent().available({"chat_repos": {"a": {}}})
-        self.assertEqual((ok, msg), (False, "Qwen Code chat isn't built yet."))
-
     def test_base_agent_recover_returns_none(self):
         self.assertIsNone(chat_agents.Agent().recover({}))
 

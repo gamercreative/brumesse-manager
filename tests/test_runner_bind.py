@@ -40,7 +40,6 @@ class RunnerBindTest(unittest.TestCase):
         self.err = io.StringIO()
         self.stack = ExitStack()
         self.stack.enter_context(mock.patch.object(remote, "P", self.p))
-        self.stack.enter_context(mock.patch.object(remote, "runner_key", lambda **k: "k"))
         self.stack.enter_context(redirect_stderr(self.err))
 
     def tearDown(self):

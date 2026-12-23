@@ -21,7 +21,7 @@ While importing, it registers what it adds through `hm.registry`:
 
 Modules send data only, never HTML or JavaScript. A panel is a function that
 returns data for one of the window's renderers: `meter`, `stats`, `cards`,
-`table`, `form`, `log` or `actions` (data shapes at the top of each file in
+`table`, `form`, `log`, `actions` or `chart` (data shapes at the top of each file in
 `ui/js/panels/`). The same page then works for this machine and, unless the
 panel says `remote=False`, for a machine that controls this one.
 

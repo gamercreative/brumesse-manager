@@ -1,7 +1,7 @@
 """llama.cpp: presets (one llama-server command each), the running server, benchmarks.
 
 The server runs detached and keeps running when the app quits. The manager remembers which
-preset it started and whether you want it running, so the watchdog (lifecycle.py) can bring it
+preset it started and whether you want it running, so the watchdog (watchdog.py) can bring it
 back after a crash but never fights you when you stop it.
 """
 import os
@@ -401,7 +401,7 @@ def card(s):
     if not st["running"]:
         detail = "stopped · preset %s" % st["preset"] if st["preset"] else "stopped · no preset yet"
         if st["watchdog"]["gave_up"]:
-            detail += " · watchdog gave up after repeated crashes"
+            detail += " · watchdog gave up after repeated failures"
         return {"running": False, "detail": detail}
     bits = [st.get("running_preset") or st.get("alias") or st.get("model_file") or "llama-server",
             st["health"], ":%s" % st["port"]]
@@ -477,7 +477,7 @@ def start(log, restart=False, name=None):
 
 def stop(log, by_user=True):
     if by_user:
-        save_state(want=False)
+        save_state(want=False, gave_up=False, stopped=time.time())
     rows = procs()
     if not rows:
         log("llama.cpp is not running.")
@@ -499,6 +499,10 @@ def stop(log, by_user=True):
                 os.kill(r["pid"], signal.SIGKILL)
             except ProcessLookupError:
                 pass
+    for _ in range(20):  # a big model takes a moment to leave memory, and holds its port until then
+        if not any(_alive(r["pid"]) for r in rows):
+            break
+        time.sleep(0.5)
     log("llama.cpp stopped.")
 
 

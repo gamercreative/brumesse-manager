@@ -286,12 +286,19 @@ and stop.
   `_chat_guard`. The status payload gets `chat_turns`. `tellApp({badge, notes})` in `core.js` reaches the Mac app.
   A page drops an answer that was asked for before a switch, and takes no clicks while the switch is out.
   Still to try on a Mac: notifications, the menu-bar count and copying inside the app window.
-- [ ] **2.4 Safe links** (`work/links`, version 2.7). `docs/adr/0001-links.md` first, for review. One key per linked
+- [x] **2.4 Safe links** (`work/links`, version 2.7). `docs/adr/0001-links.md` first, for review. One key per linked
   device with `may` = view, engine, chat; the device id is signed; the old shared key gets view and
   engine only; encryption with a self-signed certificate whose fingerprint travels in the pairing code
   and is checked before anything is sent, with no fallback to plain HTTP. Must pass: revoked key 401;
   view-only starting a model 403; no chat right on any chat route 403; swapped id 401; replay 401;
   wrong fingerprint, no request sent.
+- [ ] **2.6 Health** (built before 2.5, on akram's order of 2026-12-22). Hang detection; the same care for
+  Ollama and the Hermes gateway; a week of temperature, memory and swap with graphs; alerts; rules from
+  a fixed list. Contract: "Health" in `docs/ARCHITECTURE.md`. Must pass: a paused server is replaced; a
+  loading one, a stopped one and one started elsewhere are left alone; restarts that don't last end in
+  one alert; a rule stops the models once per episode. On a real Mac: pause llama.cpp with
+  `kill -STOP <pid>`, one notification arrives, the graph fills. Tests: `test_watchdog`, `test_health`,
+  `test_chart_panel`.
 - [ ] **2.5 Ready for other people** (`work/open`). LICENSE, CONTRIBUTING, issue template, a short README with one
   screenshot (fake machine names), long parts moved to `docs/`. A stranger test on Linux and macOS with
   nothing installed. Release v2.7.
@@ -329,3 +336,16 @@ and stop.
 - 2026-12-22, phase 2.3: built in the cloud, so the Swift part is only type-checked by CI. Found on the way and fixed: a late
   answer of the last machine could also land on Models, Benchmark, Fans, Logs and every panel, not only llama.cpp; a second
   click on a copy button left it saying "Copied" for good; it also said so when nothing was copied.
+- 2026-12-22, phase 2.4: built from `docs/adr/0001-links.md`, tests in `tests/test_links.py`. A link from before 2.7 has no
+  fingerprint, so the other machine proves its certificate with the shared key they already have; only a random number is
+  sent before that. Tried with two copies on loopback, each on 2.5.1 and on 2.7. Changed tests, because the behaviour
+  changed: `test_runner_http` and `test_chat_http` (TLS, `hmac-v2`, a device with the chat right), `test_runner_bind` (no
+  shared key is made), `test_registry` (new route names) and `test_one_click_counts_once` (Revoke instead of "New key").
+- 2026-12-22, step 2.6: built and tested on Linux without a real model, Ollama, Hermes or Mac sensors. Found on the
+  way and fixed: one failed restart ended the watchdog without a word, and a force-killed llama-server could still
+  hold its port when the new one started.
+- 2026-12-22, step 2.1: built, on a stand-in for `qwen` that replays the captured output and on throwaway repos. Every
+  "must pass" has a test in `test_chat_git` or `test_chat_qwen`. Not in the contract, added on the way: a turn is refused
+  outside Full mode when the chat changed Qwen Code's own settings, because those can start programs; what a check leaves
+  behind is cleaned up, so it isn't in the next commit; the Mac app opens https links in the browser, which the pull request
+  link needs; `chat full on|off`. The box stays open until one real run with a real model on a throwaway repo.

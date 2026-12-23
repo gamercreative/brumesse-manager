@@ -1,7 +1,7 @@
 """Terminal commands (same engine as the window)."""
 import sys
 
-from . import chat_agents, chat_store, jobs, llama, processes, registry, server  # noqa: F401  (server registers everything)
+from . import chat_agents, chat_git, chat_store, jobs, llama, paths, processes, registry, server  # noqa: F401  (server registers everything)
 from .config import settings, settings_lock, update_settings
 from .status import status
 from .util import run as run_cmd
@@ -14,13 +14,18 @@ USAGE = """Brumesse: run and watch the local model stack on this machine.
   manager.py bench llama               time the running llama.cpp server
   manager.py llama-cmd [PRESET]        print the llama-server command a preset runs
   manager.py use PRESET                start llama.cpp with a preset (and make it the default)
+  manager.py health                    temperatures, watched services, open alerts and rules
   manager.py awake on|off              Mac: keep it running with the lid closed (asks for password)
   manager.py fans                      Mac: fan speeds and temperatures
   manager.py fans auto|PERCENT         Mac: fans back to macOS, or a fixed share of their range (asks for password)
   manager.py bench MODEL... [--full]   benchmark llama.cpp presets and Ollama models (see the Benchmark page)
   manager.py login on|off              start Brumesse when you log in (Mac) or at boot (Linux, with linger)
   manager.py runner [on|off]           let linked machines control this one (shows where it listens)
-  manager.py pair [--new]              what to enter on the Mac that controls this one (--new: new key)
+  manager.py pair NAME [--may RIGHTS]  let a device control this machine: prints its address and pairing code, once
+                                       (RIGHTS: view, engine, chat, separated by commas; default view,engine)
+  manager.py devices                   the devices that may control this machine, and their rights
+  manager.py devices may NAME RIGHTS   change what one may do
+  manager.py devices revoke NAME       shut one out; the others stay linked
   manager.py ps                        related processes
   manager.py kill PID [--force]        stop one of them (PID from `ps`)
   manager.py apply                     push settings to Hermes config + Ollama
@@ -56,6 +61,23 @@ def print_status():
             print("  [%s] %s: have %s, want %s" % (d["where"], d["key"], d["have"], d["want"]))
 
 
+def print_health():
+    from . import alerts, rules, sensors, supervise
+    s, t = settings(), sensors.read()
+    for g in t["groups"]:
+        print("%-16s %3.0f °C hottest, %3.0f °C average" % (g["name"], g["max"], g["avg"]))
+    if t["error"]:
+        print(t["error"])
+    for key, label, st in (("llama", "llama.cpp", llama.load_state()), ("ollama", "Ollama", supervise.load("ollama")),
+                           ("gateway", "Hermes gateway", supervise.load("gateway"))):
+        print("%-16s %s" % (label, "watchdog is off" if not s.get("watchdog") else "watchdog gave up" if st.get("gave_up")
+                            else "watched" if st.get("want") else "not watched: not started from Brumesse"))
+    for a in alerts.active():
+        print("ALERT: %s. %s" % (a["title"], a["text"]))
+    for r in rules.load(s):
+        print("Rule%s: %s" % ("" if r["on"] else " (off)", rules.text(r)))
+
+
 def _run(key, arg=None):
     a = registry.ACTIONS.get(key)
     if not a:
@@ -84,8 +106,6 @@ def runner_cmd(argv):
     s = settings()
     if len(argv) == 2 and argv[1] in ("on", "off"):
         s = update_settings(runner_enabled=argv[1] == "on")
-        if s["runner_enabled"]:
-            remote.runner_key()  # make one now, so `pair` can show it
         print("Runner %s. A running Brumesse follows within %d seconds." % (argv[1], server.RUNNER_SYNC_EVERY))
     elif len(argv) != 1:
         print("Usage: manager.py runner [on|off]", file=sys.stderr)
@@ -102,16 +122,31 @@ def runner_cmd(argv):
     return 0
 
 
+def _rights(text):
+    return [r.strip() for r in text.split(",") if r.strip()]
+
+
 def pair_cmd(argv):
     from . import remote, system
     from .config import machine_name
+    args, may = argv[1:], list(remote.DEFAULT_RIGHTS)
+    if "--may" in args:
+        i = args.index("--may")
+        if i + 1 >= len(args):
+            args = []
+        else:
+            may = _rights(args[i + 1])
+            args = args[:i] + args[i + 2:]
+    if not args or any(a.startswith("-") for a in args):
+        print("Usage: manager.py pair NAME [--may view,engine,chat]     NAME is the device that will control this one, "
+              "for example Air", file=sys.stderr)
+        return 2
     s = settings()
-    if "--new" in argv:
-        key = remote.new_runner_key()
-        print("New pairing key made. Machines linked with the old key can't control this one until they")
-        print("are linked again with the new key (Devices page: remove the link, then add it again).\n")
-    else:
-        key = remote.runner_key()
+    try:
+        device, code = remote.add_device(" ".join(args), may)
+    except RuntimeError as e:
+        print(str(e), file=sys.stderr)
+        return 1
     port, bind = int(s.get("runner_port") or 8766), remote.runner_bind(s)
     host, why = remote.bind_host(s)
     if bind in ("0.0.0.0", "::"):
@@ -120,14 +155,51 @@ def pair_cmd(argv):
         hosts = [(host, {"tailscale": "Tailscale", "lan": "Wi-Fi / LAN"}.get(bind, "runner_bind"))]
     else:
         hosts = []
-    print("To control %s from a Mac: open Brumesse there, Devices, Control another machine, and enter" % machine_name())
+    print("On %s: open Brumesse, Devices, Control another machine, and enter" % device["name"])
     for h, kind in hosts:
-        print("  Address      http://%s:%d   (%s)" % (h, port, kind))
+        print("  Address       %s:%d   (%s)" % (h, port, kind))
     if not hosts:
-        print("  Address      none yet: %s" % (why or "no network address found"))
-    print("  Pairing key  %s" % key)
+        print("  Address       none yet: %s" % (why or "no network address found"))
+    print("  Pairing code  %s" % code)
+    print("\nIt may then use %s on %s. The code works like a password and isn't shown again;" % (
+        ", ".join(device["may"]), machine_name()))
+    print("if it gets lost: manager.py devices revoke %s, then pair again." % device["name"])
     if not s.get("runner_enabled"):
         print("\nThe runner is off. Turn it on first: manager.py runner on")
+    return 0
+
+
+def devices_cmd(argv):
+    from . import remote
+    args, listed = argv[1:], remote.devices()
+    if not args:
+        for d in listed:
+            print("%-9s %-24s %-18s %s" % (d["id"], d["name"], ",".join(d["may"]),
+                                           "added %s" % d["added"] if d["added"] else "linked before 2.7, one shared key"))
+        if not listed:
+            print("No device may control this machine. Add one with: manager.py pair NAME")
+        return 0
+    if (args[0], len(args) >= 2) == ("revoke", True):
+        name, may = " ".join(args[1:]), None
+    elif args[0] == "may" and len(args) >= 3:
+        name, may = " ".join(args[1:-1]), _rights(args[-1])
+    else:
+        print("Usage: manager.py devices [may NAME view,engine,chat | revoke NAME]", file=sys.stderr)
+        return 2
+    d = next((d for d in listed if name.lower() in (d["id"], d["name"].lower())), None)
+    if not d:
+        print("No device called %s. See: manager.py devices" % name, file=sys.stderr)
+        return 1
+    try:
+        if may is None:
+            remote.revoke_device(d["id"])
+            print("%s can't control this machine any more." % d["name"])
+        else:
+            remote.set_rights(d["id"], may)
+            print("%s may now use: %s" % (d["name"], ", ".join(remote.check_rights(may))))
+    except RuntimeError as e:
+        print(str(e), file=sys.stderr)
+        return 1
     return 0
 
 
@@ -163,6 +235,9 @@ def _chat_repo_add(args):
         else:
             print("Unknown or incomplete option: %s" % flag, file=sys.stderr)
             return 2
+    if not chat_git.valid_branch(base):
+        print("Invalid base branch: %r" % base, file=sys.stderr)
+        return 2
     full_path = os.path.abspath(os.path.expanduser(raw_path))
     if not os.path.isdir(full_path):
         print("Not a directory: %s" % full_path, file=sys.stderr)
@@ -240,6 +315,20 @@ def _chat_export(args):
     return 0
 
 
+def _chat_worktrees():
+    """The folders where agents work, and how much room they take. Discarding a chat removes its folder."""
+    rows = chat_git.folder_sizes()
+    if not rows:
+        print("No chat folders.")
+        return 0
+    for cid, size in rows:
+        chat = chat_store.get_chat(cid) or {}
+        print("%s  %8.1f MB  %-12s  %-9s  %s" % (cid, size / 1e6, chat.get("repo") or "-", chat.get("state") or "unknown",
+                                                chat.get("title") or "(no messages)"))
+    print("%d folders, %.1f MB, in %s" % (len(rows), sum(size for _, size in rows) / 1e6, paths.CHAT_WORKTREES))
+    return 0
+
+
 def chat_cmd(argv):
     import json
     args = argv[1:]
@@ -272,6 +361,13 @@ def chat_cmd(argv):
         update_settings(chat_remote=(args[1] == "on"))
         print("Remote chat %s." % args[1])
         return 0
+    if sub == "full" and len(args) == 2 and args[1] in ("on", "off"):
+        update_settings(chat_allow_full=(args[1] == "on"))
+        print("Full mode %s.%s" % (args[1], " In Full mode an agent runs any command without asking, as your user."
+                                   if args[1] == "on" else ""))
+        return 0
+    if sub == "worktrees" and len(args) == 1:
+        return _chat_worktrees()
     if sub == "repo" and len(args) >= 2 and args[1] == "add":
         return _chat_repo_add(args[2:])
     if sub == "repo" and len(args) == 3 and args[1] == "remove":
@@ -323,8 +419,8 @@ def chat_cmd(argv):
             for ev in events:
                 print("  #%d [%s] %s" % (ev["seq"], ev["kind"], ev["text"]))
         return 0
-    print("Usage: manager.py chat [on|off | remote on|off | repo add|remove ... | list [--json] | send ... | show ID |"
-          " export [--since DATE]]",
+    print("Usage: manager.py chat [on|off | remote on|off | full on|off | repo add|remove ... | worktrees | list [--json] |"
+          " send ... | show ID | export [--since DATE]]",
           file=sys.stderr)
     return 2
 
@@ -345,10 +441,15 @@ def main(argv):
     if cmd == "status":
         print_status()
         return 0
+    if cmd == "health":
+        print_health()
+        return 0
     if cmd == "runner":
         return runner_cmd(argv)
     if cmd == "pair":
         return pair_cmd(argv)
+    if cmd == "devices":
+        return devices_cmd(argv)
     if cmd == "chat":
         return chat_cmd(argv)
     if cmd == "serve":

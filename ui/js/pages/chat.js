@@ -1,6 +1,7 @@
 import { api, $, esc, icon, toast, store, setHTML, state, isRemote, targetName } from "../core.js";
 import { splitBlocks } from "../lib/format.js";
 import { filterChats, ordinal, queuePlaces } from "../lib/chats.js";
+import { initGitBar, hideGitBar, syncGitBar, clickGitBar } from "./chat_git.js";
 
 let root = null;
 let pollTimer = null;
@@ -457,7 +458,7 @@ function syncTurnView(tv, turn, place) {
 
   syncApproval(tv, turn);
 
-  const stKey = `${turn.status}|${turn.error || ""}|${turn.stop ? 1 : 0}|${place || ""}`;
+  const stKey = `${turn.status}|${turn.error || ""}|${turn.stop ? 1 : 0}|${place || ""}|${turn.commit_sha || ""}`;
   if (stKey !== tv.renderedStatus) {
     tv.renderedStatus = stKey;
     tv.statusEl.textContent = "";
@@ -478,8 +479,13 @@ function syncTurnView(tv, turn, place) {
     } else if (turn.status === "failed" || turn.status === "interrupted") {
       tv.statusEl.classList.add("bad");
       tv.statusEl.textContent = statusLabel(turn.status) + (turn.error ? `: ${turn.error}` : "");
-    } else {
+    } else if (!turn.commit_sha) {
       tv.statusEl.classList.add("hidden");
+    }
+    if (turn.commit_sha) {
+      const saved = document.createElement("span");
+      saved.textContent = `Committed as ${String(turn.commit_sha).slice(0, 7)}`;
+      tv.statusEl.append(saved);
     }
   }
 }
@@ -550,6 +556,7 @@ function setOpen(cid) {
   openId = cid;
   renaming = null;
   threadEpoch += 1;
+  hideGitBar();
   resetStreamState();
 }
 
@@ -599,6 +606,7 @@ async function loadThread(pe, te, target, cid, forceScroll) {
       lastSeq = Math.max(from, d.last || 0);
       more = !!d.more && lastSeq > from;
       renderStream(turns, d.events || [], forceScroll);
+      if (!more) syncGitBar(d.chat, turns);
     }
     renderHead();
     updateComposerButtons();
@@ -691,7 +699,7 @@ async function sendMessage(isRetry = false) {
   const pe = pageEpoch;
   const target = state.target;
 
-  let cid = openId;
+  let cid = openId, te;
   sending = true;
   updateComposerButtons();
   try {
@@ -706,24 +714,27 @@ async function sendMessage(isRetry = false) {
       setOpen(cid);
       store.set("chat.open." + target, cid);
     }
-    const te = threadEpoch;
+    te = threadEpoch;
     await api("/api/chat/send", { id: cid, text, key });
     if (!root || pe !== pageEpoch || target !== state.target) return;
     if (input.value === text) input.value = "";  // keep what was typed while this was on its way
     if (failedSend && failedSend.cid === cid) failedSend = null;
-    await fetchMeta(pe, target);
-    if (!root || pe !== pageEpoch || target !== state.target) return;
-    renderList();
-    await fetchThread(pe, te, target, cid, true);
-    scheduleNextPoll();
   } catch (e) {
     if (!root || pe !== pageEpoch || target !== state.target) return;
     failedSend = { cid, text, key, error: e.message || "Send failed" };
     toast(failedSend.error);
+    return;
   } finally {
+    // The server has it, so the next message can go. Waiting for the refresh below would swallow it.
     sending = false;
     if (root && pe === pageEpoch && target === state.target) updateComposerButtons();
   }
+  try {
+    if (!await fetchMeta(pe, target)) return;
+    renderList();
+    await fetchThread(pe, te, target, cid, true);
+  } catch (e) { /* the next poll shows it */ }
+  if (root && pe === pageEpoch && target === state.target) scheduleNextPoll();
 }
 
 async function stopActiveTurn() {
@@ -784,6 +795,7 @@ export default {
     query = "";
     found = null;
     searching = false;
+    initGitBar(null);
     setOpen(null);
 
     el.innerHTML = `<div class="chat-layout">
@@ -798,6 +810,7 @@ export default {
       </aside>
       <section class="glass chat-main">
         <div class="chat-head" id="chatHead"></div>
+        <div class="chat-git hidden" id="chatGit"></div>
         <div class="chat-stream" id="chatStream"></div>
         <div class="chat-compose" id="chatCompose">
           <div class="chat-retry hidden" id="chatRetryBar">
@@ -853,6 +866,19 @@ export default {
         else sendMessage(false);
         return;
       }
+      const gitBtn = e.target.closest("[data-git]");
+      if (gitBtn) {
+        const pe = pageEpoch;
+        clickGitBar(gitBtn, {
+          changed: () => { if (pe === pageEpoch) { clearTimeout(pollTimer); pollOnce(); } },
+          discarded: () => {
+            if (pe !== pageEpoch) return;
+            meta.chats = meta.chats.filter((c) => c.id !== openId);
+            selectChat(meta.chats.length ? meta.chats[0].id : null);
+          },
+        });
+        return;
+      }
       const appBtn = e.target.closest("[data-approve-turn]");
       if (appBtn && !appBtn.disabled) {
         sendApproval(appBtn);
@@ -866,6 +892,7 @@ export default {
     });
     $("#chatSearch", el).addEventListener("input", (e) => setSearch(e.target.value));
 
+    initGitBar($("#chatGit", el));
     const input = $("#chatInput", el);
     input.addEventListener("input", () => {
       if (failedHere() && input.value !== failedSend.text) failedSend = null;

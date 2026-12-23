@@ -2,8 +2,9 @@
 
 Local:  127.0.0.1 only, checks the Host header (no DNS rebinding) and a per-run token (other web
         pages can't drive it). Serves the window from ui/.
-Runner: runner_bind:runner_port, only when enabled, only with the pairing key, and only the routes
-        and actions marked remote (engine scope). See remote.py.
+Runner: runner_bind:runner_port, only when enabled, over TLS, only for devices added here, and only
+        the routes and actions marked remote (engine scope) that the device has the right to. See
+        remote.py.
 """
 import json
 import mimetypes
@@ -18,8 +19,8 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # Importing these registers their cards, actions, pages and panels.
-from . import (bench, chat_agents, chat_store, chat_worker, clients, fans, hermes, lifecycle, library, llama,  # noqa: F401
-               modules, ollama, overview, paths, registry, remote, settings_form, system)
+from . import (bench, chat_agents, chat_git, chat_store, chat_worker, clients, fans, health, hermes, lifecycle,  # noqa: F401
+               library, llama, modules, ollama, overview, paths, registry, remote, settings_form, system)
 from . import VERSION
 from .config import machine_name, save_settings, settings, settings_lock
 from .jobs import JOB
@@ -48,19 +49,41 @@ ROUTES = {}
 
 
 class Request(object):
-    def __init__(self, method, path, query, body, remote_call, client):
+    def __init__(self, method, path, query, body, remote_call, client, may=remote.RIGHTS):
         self.method, self.path, self.query, self.body = method, path, query, body
-        self.remote, self.client = remote_call, client
+        self.remote, self.client, self.may = remote_call, client, may
 
     def q(self, name, default=None):
         return self.query.get(name, [default])[0]
 
 
+def _right_for(method, path):
+    """The right a linked machine needs for a route. Worked out here, so a new route can't forget it."""
+    if path == "/api/chat" or path.startswith("/api/chat/"):
+        return "chat"
+    return "view" if method == "GET" else "engine"
+
+
 def route(method, path, remote_ok=False):
+    """ROUTES holds (function, the right a linked machine needs, or None: this machine only)."""
     def wrap(fn):
-        ROUTES[(method, path)] = (fn, remote_ok)
+        ROUTES[(method, path)] = (fn, _right_for(method, path) if remote_ok else None)
         return fn
     return wrap
+
+
+REFUSED = {
+    "view": "This machine may not look at that one.",
+    "engine": "This machine may only look, not change anything there.",
+    "chat": "This machine may not use the chat there.",
+}
+
+
+def _without_keys(data):
+    """A copy for a machine that may only look: the models' API keys would let it use them."""
+    if isinstance(data, dict):
+        return {k: "" if k == "api_key" else _without_keys(v) for k, v in data.items()}
+    return [_without_keys(v) for v in data] if isinstance(data, (list, tuple)) else data
 
 
 def _start_job(name, fn, label=None):
@@ -74,12 +97,17 @@ def _start_job(name, fn, label=None):
 @route("GET", "/api/hello", remote_ok=True)
 def r_hello(req):
     return {"machine": machine_name(), "version": VERSION, "mac": system.mac_info(), "remote": req.remote,
-            "auth": "hmac-v1"}
+            "auth": "hmac-v2", "may": list(req.may)}
 
 
 @route("GET", "/api/status", remote_ok=True)
 def r_status(req):
-    return status(remote_view=req.remote)
+    st = dict(status(remote_view=req.remote))
+    if "chat" not in req.may:
+        st.pop("chat_turns", None)  # chat titles, for notifications
+    if "engine" not in req.may:
+        st["caps"] = []  # no caps: the window disables the buttons
+    return st
 
 
 @route("GET", "/api/job", remote_ok=True)
@@ -134,7 +162,13 @@ def r_logs(req):
 @route("GET", "/api/manifest", remote_ok=True)
 def r_manifest(req):
     _sync_chat(settings())  # so that reloading the window right after `manager.py chat on` shows the page
-    return registry.manifest(req.remote, machine_name(), VERSION)
+    m = registry.manifest(req.remote, machine_name(), VERSION)
+    if "chat" not in req.may:
+        m["pages"] = [p for p in m["pages"] if p["id"] != "chat"]
+    if "engine" not in req.may:
+        for p in m["pages"]:
+            p["panels"] = [dict(q, actions=[]) for q in p["panels"]]
+    return m
 
 
 @route("GET", "/api/panel", remote_ok=True)
@@ -164,7 +198,10 @@ def r_form(req):
 
 @route("GET", "/api/endpoints", remote_ok=True)
 def r_endpoints(req):
-    return {"machine": machine_name(), "endpoints": clients.local_endpoints()}
+    found = clients.local_endpoints()
+    if "engine" not in req.may:
+        found = [dict(e, key="") for e in found]
+    return {"machine": machine_name(), "endpoints": found}
 
 
 @route("GET", "/api/clients")
@@ -186,7 +223,7 @@ def r_devices(req):
     return {"machine": machine_name(), "addresses": system.addresses(), "runner": remote.runner_state(),
             "runner_enabled": bool(s.get("runner_enabled")), "runner_port": int(s.get("runner_port") or 8766),
             "runner_bind": s.get("runner_bind") or "", "runner_bind_default": P.default_runner_bind(),
-            "key": remote.runner_key(create=bool(s.get("runner_enabled"))), "links": remote.links(),
+            "devices": remote.devices(), "links": remote.links(),
             "login": lifecycle.login_state(),
             "remote_actions": [{"name": a.name, "label": a.label} for a in registry.ACTIONS.values() if a.scope == "engine"],
             "local_actions": [{"name": a.name, "label": a.label} for a in registry.ACTIONS.values() if a.scope != "engine"]}
@@ -358,14 +395,28 @@ def r_clients_hermes(req):
 
 # ---------------------------------------------------------------- devices (linking)
 
-@route("POST", "/api/devices/key/new")
-def r_new_key(req):
-    return {"key": remote.new_runner_key()}
+@route("POST", "/api/devices/add")
+def r_device_add(req):
+    """The only answer that ever holds a device's key: its pairing code, once."""
+    device, code = remote.add_device(req.body.get("name"), req.body.get("may", remote.DEFAULT_RIGHTS))
+    return {"device": device, "code": code}
+
+
+@route("POST", "/api/devices/rights")
+def r_device_rights(req):
+    remote.set_rights(str(req.body.get("id") or ""), req.body.get("may"))
+    return {"devices": remote.devices()}
+
+
+@route("POST", "/api/devices/revoke")
+def r_device_revoke(req):
+    remote.revoke_device(str(req.body.get("id") or ""))
+    return {"devices": remote.devices()}
 
 
 @route("POST", "/api/devices/link")
 def r_link(req):
-    return remote.add_link(req.body.get("url"), str(req.body.get("key") or "").strip(), req.body.get("name") or None)
+    return remote.add_link(req.body.get("url"), str(req.body.get("code") or ""), req.body.get("name") or None)
 
 
 @route("POST", "/api/devices/unlink")
@@ -376,10 +427,10 @@ def r_unlink(req):
 
 @route("POST", "/api/devices/test")
 def r_link_test(req):
-    l = remote.get_link(str(req.body.get("id") or ""))
-    if not l:
-        return 404, {"error": "no such link"}
-    return remote.hello(l["url"], l["key"])
+    try:
+        return remote.test_link(str(req.body.get("id") or ""))
+    except LookupError as e:
+        return 404, {"error": str(e)}
 
 
 # ---------------------------------------------------------------- chat
@@ -429,7 +480,8 @@ def r_chat_thread(req):
     turns = chat_store.list_turns(cid, since=since)
     last = events[-1]["seq"] if events else max(0, after)
     more = len(events) == chat_store.MAX_EVENTS_PAGE and bool(chat_store.list_events(cid, after=last, limit=1))
-    return {"chat": chat_store.public_chat(chat), "turns": turns, "events": events, "last": last, "more": more,
+    shown = dict(chat_store.public_chat(chat), git_busy=chat_git.is_busy(cid))
+    return {"chat": shown, "turns": turns, "events": events, "last": last, "more": more,
             "rev": max([t["rev"] for t in turns] + [since or 0])}
 
 
@@ -537,22 +589,38 @@ def r_chat_approve(req):
     return {"ok": True}
 
 
+def _clean_up_chats(s):
+    for chat_id, why in chat_git.clean_up(s):
+        print("Brumesse: couldn't remove everything of chat %s: %s" % (chat_id, why), file=sys.stderr, flush=True)
+
+
+def _git_refusal(s, chat, e):
+    """What went wrong in Git, without the folders of this machine."""
+    path = ((s.get("chat_repos") or {}).get(chat["repo"]) or {}).get("path")
+    return 400, {"error": chat_git.scrubber(path, chat["id"])(e)}
+
+
 @route("GET", "/api/chat/diff", remote_ok=True)
 def r_chat_diff(req):
-    _, err = _chat_guard(req)
+    s, err = _chat_guard(req)
     if err:
         return err
     cid = str(req.q("id", "") or "").strip()
     if not cid:
         return 400, {"error": "missing id"}
-    if chat_store.get_chat(cid) is None:
+    chat = chat_store.get_chat(cid)
+    if chat is None:
         return 404, {"error": "no such chat"}
-    return {"stat": "", "diff": "", "cut": False}
+    try:
+        return chat_git.diff(s, chat, stat_only=req.q("stat") == "1")
+    except chat_git.GitError as e:
+        return _git_refusal(s, chat, e)
 
 
 @route("POST", "/api/chat/pr", remote_ok=True)
 def r_chat_pr(req):
-    _, err = _chat_guard(req)
+    """Push the chat's branch and open a pull request, in the background. Brumesse never merges."""
+    s, err = _chat_guard(req)
     if err:
         return err
     cid = str(req.body.get("id") or "").strip()
@@ -563,23 +631,33 @@ def r_chat_pr(req):
         return 404, {"error": "no such chat"}
     if chat_store.has_active_turn(cid):
         return 409, {"error": "Cannot open a PR while a turn is active."}
-    return 400, {"error": "No branch to open a PR from."}
+    if chat["state"] != "open":
+        return 400, {"error": "chat is discarded"}
+    try:
+        chat_git.start_pr(s, chat)
+    except chat_git.BusyError as e:
+        return 409, {"error": str(e)}
+    except chat_git.GitError as e:
+        return _git_refusal(s, chat, e)
+    return {"started": True}
 
 
 @route("POST", "/api/chat/discard", remote_ok=True)
 def r_chat_discard(req):
-    _, err = _chat_guard(req)
+    s, err = _chat_guard(req)
     if err:
         return err
     cid = str(req.body.get("id") or "").strip()
     if not cid:
         return 400, {"error": "missing id"}
     try:
-        chat_store.discard_chat(cid)
+        chat_git.discard(cid)
     except LookupError as e:
         return 404, {"error": str(e)}
-    except RuntimeError as e:
+    except (RuntimeError, chat_git.BusyError) as e:
         return 409, {"error": str(e)}
+    # A big folder takes a while to remove. What isn't done when Brumesse stops is done at its next start.
+    threading.Thread(target=_clean_up_chats, args=(s,), daemon=True).start()
     return {"ok": True}
 
 
@@ -632,21 +710,21 @@ class _Base(BaseHTTPRequestHandler):
     def body_json(self, raw):
         return json.loads(raw or b"{}")
 
-    def dispatch(self, method, client=None, raw=None):
+    def dispatch(self, method, client=None, raw=None, may=remote.RIGHTS):
         url = urllib.parse.urlparse(self.path)
         entry = ROUTES.get((method, url.path))
         if not entry:
             return self.send(404, {"error": "not found"})
-        fn, remote_ok = entry
-        if self.remote_call and not remote_ok:
-            return self.send(403, {"error": "That can only be done on the machine itself."})
+        fn, right = entry
+        if self.remote_call and right not in may:
+            return self.send(403, {"error": REFUSED.get(right) or "That can only be done on the machine itself."})
         try:
             body = self.body_json(self.read_body() if raw is None else raw) if method == "POST" else {}
         except (ValueError, RecursionError):  # RecursionError: thousands of nested brackets
             return self.send(400, {"error": "bad json"})
         if not isinstance(body, dict):
             return self.send(400, {"error": "The request body must be a JSON object."})
-        req = Request(method, url.path, urllib.parse.parse_qs(url.query), body, self.remote_call, client)
+        req = Request(method, url.path, urllib.parse.parse_qs(url.query), body, self.remote_call, client, may)
         try:
             res = fn(req)
         except RuntimeError as e:
@@ -655,6 +733,8 @@ class _Base(BaseHTTPRequestHandler):
             traceback.print_exc(file=sys.stderr)
             return self.send(500, {"error": "%s: %s" % (type(e).__name__, e)})
         code, payload = res if isinstance(res, tuple) else (200, res)
+        if "engine" not in may:
+            payload = _without_keys(payload)
         self.send(code, payload)
 
 
@@ -723,14 +803,24 @@ class RunnerHandler(_Base):
             raw = self.read_body()
         except ValueError:
             return self.send(400, {"error": "bad json"})
-        ok, reason = remote.verify(remote.runner_key(create=False), method, self.path, raw, self.headers)
-        if not ok:
+        url = urllib.parse.urlparse(self.path)
+        if (method, url.path) == ("GET", "/api/link-proof"):
+            return self._link_proof(urllib.parse.parse_qs(url.query).get("nonce", [""])[0])
+        device, reason = remote.authenticate(method, self.path, raw, self.headers)
+        if not device:
             time.sleep(0.4)  # slow down guessing
-            self.send(401, {"error": reason, "auth": "hmac-v1"})
+            self.send(401, {"error": reason, "auth": "hmac-v2"})
             return
-        client = (self.headers.get("X-HM-Client") or "")[:60]
-        remote.note_client(client, self.client_address[0])
-        self.dispatch(method, client or self.client_address[0], raw)
+        remote.note_client(device, self.client_address[0])
+        self.dispatch(method, device["name"], raw, tuple(device["may"]))
+
+    def _link_proof(self, nonce):
+        """The one unsigned question: is this certificate yours? See remote.certificate_proof."""
+        proof = remote.certificate_proof(nonce) if re.fullmatch(r"[0-9a-f]{64}", nonce) else None
+        if proof is None:
+            time.sleep(0.4)
+            return self.send(401, {"error": "unknown device", "auth": "hmac-v2"})
+        self.send(200, {"proof": proof})
 
     def do_GET(self):
         self._handle("GET")

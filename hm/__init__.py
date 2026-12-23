@@ -4,13 +4,15 @@ Modules, roughly in dependency order:
 
   platform                              everything that differs per OS (hm/platform/darwin.py, ...)
   paths, util, config, jobs, registry   plumbing (no knowledge of any engine)
+  secure                                certificates and encryption for linked machines
   system                                memory, GPU limit, stay awake, network addresses
   gguf                                  reads GGUF headers (architecture, context, engram/MTP tensors)
   ollama, llama, hermes                 one module per thing the manager runs
   engines                               rules between engines (one engine at a time)
   library                               GGUF files + Ollama models, tuned llama.cpp presets
   processes, lifecycle, clients, remote everything built on top of the engines
-  chat_store, chat_agents, chat_worker  chats and turns, the agents, and the queue
+  chat_store, chat_proc, chat_git,      chats and turns, running programs for them, their branches,
+  chat_agents, chat_worker              the agents, and the queue
   status, server, cli                   what the window and the terminal talk to
 
 To add an engine: write a module that registers its card with @registry.component and its
@@ -19,4 +21,4 @@ OS commands (launchctl, systemctl, sysctl, ...) belong in hm/platform/, never in
 an action or card that only some machines can do passes needs="<feature>".
 """
 
-VERSION = "2.5.1"
+VERSION = "2.7"

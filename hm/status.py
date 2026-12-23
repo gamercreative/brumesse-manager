@@ -4,7 +4,7 @@ import sys
 import threading
 import time
 
-from . import VERSION, chat_store, engines, hermes, lifecycle, llama, ollama, registry, remote, system
+from . import VERSION, alerts, chat_store, engines, hermes, lifecycle, llama, ollama, registry, remote, system
 from .config import machine_name, settings
 from .jobs import JOB
 from .platform import P
@@ -87,6 +87,7 @@ def _status(remote_view=False):
         "network_exposed": bool(srv) and "0.0.0.0" in srv.get("OLLAMA_HOST", ""),
         "llama": ll,
         "engine_conflict": engines.conflict(loaded, ll, mem["total_mb"]),
+        "alerts": alerts.active(),
         "job": JOB.snapshot(),
     }
     if s.get("chat_enabled") and (not remote_view or s.get("chat_remote")):  # the same guard as the chat routes

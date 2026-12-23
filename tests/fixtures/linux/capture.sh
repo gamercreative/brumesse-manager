@@ -14,6 +14,7 @@ systemctl show ollama.service --no-pager -p Environment > systemctl_show_ollama_
 systemctl --user show hermes-gateway.service --no-pager -p LoadState -p ActiveState -p MainPID > systemctl_show_gateway.txt
 inv=$(systemctl show ollama.service -p InvocationID --value)
 journalctl _SYSTEMD_INVOCATION_ID="$inv" -o cat --no-pager -g 'server config' -n 1 > journal_server_config.txt
+for f in /sys/class/hwmon/hwmon*/name /sys/class/hwmon/hwmon*/temp*_input; do echo "$f $(cat "$f" 2>/dev/null)"; done > hwmon.txt
 ps -A -ww -o pid=,ppid=,etime=,rss=,command= > ps_A.txt
 sed -i "s/$USER/me/g; s/$(hostname)/lab-main/g" *.txt
 echo "Captured. Check the files for anything private before committing."

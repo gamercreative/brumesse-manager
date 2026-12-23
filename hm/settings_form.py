@@ -131,8 +131,9 @@ def settings_form(s, remote):
         {"key": "start_all", "label": "“Start all” starts", "type": "checks", "options": _options(start_all), "wide": True},
         {"key": "start_all_on_launch", "label": "Run Start all when Brumesse starts", "type": "toggle",
          "hint": "together with starting at login, this brings everything up after a restart"},
-        {"key": "watchdog", "label": "Watchdog for llama.cpp", "type": "toggle",
-         "hint": "restarts it if it crashes (up to 3 times in 10 minutes), never after you stop it"},
+        {"key": "watchdog", "label": "Watchdog", "type": "toggle",
+         "hint": "restarts llama.cpp, Ollama and the Hermes gateway when they crash or hang; gives up after 3 "
+                 "failed tries, and never restarts what you stopped"},
     ]
     values = {f["key"]: s.get(f["key"]) for g in (hermes, engines, startup) for f in g}
     return {"title": "Settings for %s" % st["machine"], "readonly": remote,

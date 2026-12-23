@@ -5,7 +5,7 @@ import sys
 import threading
 import time
 
-from . import chat_agents, chat_store, paths
+from . import chat_agents, chat_git, chat_store, paths
 from .config import settings
 
 STOP_CHECK_EVERY = 0.5  # seconds between two looks in the database
@@ -31,6 +31,18 @@ class TurnContext(object):
     def set_run(self, run_id):
         chat_store.set_turn_run(self.turn["id"], run_id, db_path=self._db_path)
         self.turn["run_id"] = run_id
+
+    def set_git(self, branch, worktree, base_sha):
+        chat_store.set_chat_git(self.chat["id"], branch, worktree, base_sha, db_path=self._db_path)
+        self.chat.update(branch=branch, worktree=worktree, base_sha=base_sha)
+
+    def set_commit(self, commit_sha):
+        chat_store.set_turn_commit(self.turn["id"], commit_sha, db_path=self._db_path)
+        self.turn["commit_sha"] = commit_sha
+
+    def set_check(self, check_status):
+        chat_store.set_turn_check(self.turn["id"], check_status, db_path=self._db_path)
+        self.turn["check_status"] = check_status
 
     def set_approval(self, approval):
         chat_store.set_turn_approval(self.turn["id"], approval, db_path=self._db_path)
@@ -136,6 +148,8 @@ class Worker(object):
                     agent.recover(turn)
             except Exception as e:
                 print("Brumesse: couldn't clean up after turn %s: %s" % (turn["id"], e), file=sys.stderr, flush=True)
+        for chat_id, why in chat_git.clean_up(self.settings_fn(), db_path=self.db_path):
+            print("Brumesse: couldn't remove everything of chat %s: %s" % (chat_id, why), file=sys.stderr, flush=True)
 
     def wake(self):
         self._wake.set()

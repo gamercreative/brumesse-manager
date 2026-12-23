@@ -11,6 +11,7 @@ The window is a translucent macOS window with a sidebar:
 
 | Page | What it does |
 |---|---|
+| Health | watched services, temperature, memory and swap over a day or a week, alerts, rules |
 | Overview | status cards with start/stop, settings out of sync, memory, stay awake, startup and watchdog, related processes |
 | llama.cpp | server status and every URL to reach it, preset editor with the exact command, benchmark |
 | Models | GGUF files with what the file contains (context, MoE, engram, MTP, vision); Ollama models with Load, Use for Hermes, Run in llama.cpp, Pull, Delete |
@@ -76,17 +77,18 @@ requests (the Pro, a Linux box); a *configurator* controls it (the Air, the one 
 **A Mac runner:**
 
 1. On the Pro: **Devices → Let other machines control this one** → on. The Pro now answers on
-   port 8766 (change it there) and shows a **pairing key** and the addresses to use. macOS may
-   ask whether Python may accept incoming connections: allow it.
-2. On the Air: **Devices → Control another machine** → enter one of the Pro's addresses
-   (`akrams-MacBook-Pro.local`, its Tailscale IP, or its Wi-Fi IP) and the key → **Link**.
+   port 8766 (change it there). macOS may ask whether Python may accept incoming connections: allow it.
+2. Still on the Pro: **Add a device**. Name it (Air), choose what it may use, and copy the
+   **pairing code**. It is shown once.
+3. On the Air: **Devices → Control another machine** → enter one of the Pro's addresses
+   (`akrams-MacBook-Pro.local`, its Tailscale IP, or its Wi-Fi IP) and the code → **Link**.
 
 **A Linux runner** (after *Setting up a Linux machine*), over SSH:
 
     python3 manager.py runner on   # listens on this machine's Tailscale address, port 8766
-    python3 manager.py pair        # prints the address and the pairing key to enter on the Air
+    python3 manager.py pair Air    # prints the address and the pairing code to enter on the Air
 
-Then on the Air: **Devices → Control another machine**, with that address and key.
+Then on the Air: **Devices → Control another machine**, with that address and code.
 
 The sidebar then has a switch: **This machine | Pro | lab-main**. With a linked machine selected,
 the sidebar is that machine's: it describes its own pages (GET `/api/manifest`), so Overview,
@@ -109,33 +111,65 @@ What the Air may do on a linked machine (the Devices page lists every action):
   Ollama logs.
 - **Only on that machine itself**: settings, GPU memory limit, stay awake, start at login, Start
   all / Stop all, Apply, deleting models, which model Hermes uses, the Hermes desktop app, killing
-  processes, pairing keys and client setup.
+  processes, linking devices and client setup.
 - Presets edited from the Air may only use model files inside the linked machine's models folder
   or Ollama's storage, and their **extra arguments** can only be changed on that machine, because
   llama-server arguments can name any file or folder.
 
-Security: the runner only listens when you turn it on, and every request must be signed with the
-pairing key (HMAC-SHA256 over the method, path, time, a one-time nonce and the body). The key
-itself never crosses the network, a captured request can't be replayed, and wrong signatures are
-slowed down. Linked machines must run Brumesse 2.2 or later. The key stays in each machine's
-state folder (`remote.json`, mode 600: `~/Library/Application Support/Brumesse` on a Mac,
-`~/.local/state/brumesse` on Linux), never in `config.json`, and the window never sends it to the
-page: the Air's manager adds it when it forwards a request. **New key** (or `manager.py pair
---new`) unlinks every machine at once. Over Tailscale the traffic is encrypted; over Wi-Fi it is
-plain HTTP, so link over Wi-Fi only on networks you trust.
+Every device has its own key and its own rights, and you can **Revoke** one without touching the
+others (or `manager.py devices revoke NAME`):
+
+| Right | What it allows |
+|---|---|
+| Look (`view`) | see status, models, benchmarks and the llama.cpp and Ollama logs. Always on |
+| Engines (`engine`) | everything under *Allowed* above. On unless you untick it |
+| Chat (`chat`) | use the Chat page here, once `chat remote on` is set too. Off unless you tick it |
+
+Security: the runner only listens when you turn it on, and only speaks TLS, so nobody on the network
+can read what passes. The pairing code holds the fingerprint of the runner's certificate; the Air
+checks it on every connection and sends nothing to a machine that doesn't match. Every request is also
+signed with the device's key (HMAC-SHA256 over the device, method, path, time, a one-time nonce and
+the body), so it can't be changed or replayed. Treat a pairing code like a password. Keys stay in each
+machine's state folder (`remote.json` and `link-identity.pem`, mode 600: `~/Library/Application
+Support/Brumesse` on a Mac, `~/.local/state/brumesse` on Linux), never in `config.json`, and the window
+never gets them. The reasons behind all this are in [docs/adr/0001-links.md](docs/adr/0001-links.md).
+
+This covers Brumesse's own link. Apps that use a model directly (Qwen Code, Hermes on the Air) still
+talk to llama.cpp or Ollama in plain HTTP, so use those over Tailscale or on a network you trust.
+
+**Updating from 2.6 or older:** update both machines. An older window can't talk to a 2.7 runner, or
+the other way round, and says which one to update. Links you already had then move over by themselves,
+without chat; they show up as **Older links**. Better: add each machine as a device, link it again with
+its code, and revoke *Older links*.
 
 ## Chat (preview)
 
-The Chat page talks to **Hermes** on this machine or on a linked one. It is off by default:
+The Chat page talks to **Hermes** and **Qwen Code** on this machine or on a linked one. It is off by
+default:
 
     python3 manager.py chat on          # the Chat page appears in the window
-    python3 manager.py chat remote on   # linked machines may chat here too
+    python3 manager.py chat remote on   # linked machines with the Chat right may chat here too
 
 The Hermes gateway needs its API server: put an `API_SERVER_KEY` of at least 16 characters in
 `~/.hermes/.env` and restart the gateway. Every message goes into one queue and runs one at a time,
 because everything shares one model. When Hermes wants approval for a command, the page shows it
 with **Allow once** and **Deny**. `chat off` lets a running message finish and starts no new one.
-Qwen Code is listed but isn't built yet.
+
+**Qwen Code** works on your Git repos. Tell Brumesse which ones, on the machine that has them:
+
+    python3 manager.py chat repo add myapp ~/code/myapp --base main --check "python3 -m unittest"
+
+- Each chat gets its own copy of the repo (a Git worktree) on its own branch, `brumesse/<chat id>`.
+  Your own checkout is never touched. Every message that changes files becomes one commit.
+- **Ask** answers questions, **Edit** (the default) changes files, **Full** also runs any command as your
+  user and has to be allowed first: `chat full on`.
+- `--check` is a command that runs after every change. It runs code that the agent just wrote, with the
+  access you have. A failed check is shown and doesn't undo anything.
+- **View diff** shows what changed. **Open PR** pushes the branch and opens a pull request with the GitHub
+  tool (`gh auth login` first). Brumesse never merges. **Discard** removes the copy and the local branch.
+- `chat worktrees` lists the copies and how much room they take.
+
+Qwen Code has to be installed there and pointed at a model (Clients page).
 
 Messages and code blocks have a copy button, the pencil renames a chat, and the search box looks through
 titles, messages and answers. The Mac app counts what waits for you in the menu bar and sends a
@@ -204,8 +238,24 @@ Models Ollama stores as MLX/safetensors can't: the Models page marks them.
 - **Run Start all when the manager opens** then starts everything ticked under **“Start all”
   starts** (Ollama, the Ollama model, llama.cpp, the gateway, the desktop app). With one engine at
   a time on and both the Ollama model and llama.cpp ticked, llama.cpp wins.
-- **Watchdog**: if llama.cpp stops without you stopping it, the manager restarts it, up to 3
-  times in 10 minutes. It never restarts a server you stopped.
+- **Watchdog**: see the next section.
+
+## Health: watchdog, temperatures, alerts and rules
+
+- **Watchdog**: looks after llama.cpp, Ollama and the Hermes gateway once you started them from
+  Brumesse. It restarts one that crashed, or that stopped answering for about a minute (the gateway:
+  two). A model that is loading counts as busy, not broken. After 3 restarts without 10 healthy
+  minutes in between it gives up and alerts you. It never restarts what you stopped, also when you
+  stopped it in its own app. It notices a server that no longer answers at all; a server that answers
+  its health check but is stuck on one request looks healthy to it.
+- **History**: temperature, memory and swap every 30 seconds, kept for 7 days in `health.db` in the
+  state folder. The **Health** page draws them, and the Overview shows the last day of temperatures.
+- **Alerts**: the watchdog gave up, the CPU or GPU stayed above 95 °C for 5 minutes, or less than
+  10 GB of disk is left. On macOS they also arrive as notifications, under the name Script Editor. The
+  Health page has a test button and the limits.
+- **Rules**: "when this, do that", from a fixed list: when the temperature, memory, swap or free disk
+  space passes a limit for some minutes, tell me, stop the models, stop llama.cpp or unload Ollama's
+  models. For example: stop every running model when it is above 95 °C for 5 minutes.
 
 ## What Apply does
 
@@ -240,6 +290,7 @@ Run the other server on another port: `OLLAMA_HOST=127.0.0.1:11435 ollama serve`
 
 ```bash
 python3 manager.py status            # what runs, memory, settings out of sync
+python3 manager.py health            # temperatures, watched services, alerts and rules
 python3 manager.py up | down         # Start all / Stop all
 python3 manager.py start llama       # start|stop|restart ollama, model, llama, gateway, desktop
 python3 manager.py use "qwen4"       # run a llama.cpp preset and make it the default
@@ -271,10 +322,14 @@ hm/
   gguf.py library.py  reading GGUF headers; GGUF files, Ollama models and tuned presets
   hermes.py           Hermes config, gateway and desktop
   engines.py          one engine at a time
-  lifecycle.py        Apply, Start all, Stop all, start at login, watchdog
+  lifecycle.py        Apply, Start all, Stop all, start at login
+  watchdog.py supervise.py  what to keep running, and restarting it (supervise.py: what you asked for)
+  health.py sensors.py  the Health page and its loop; temperatures of any machine
+  health_store.py alerts.py rules.py  a week of readings (SQLite), alerts, "when this, do that"
   remote.py           runner (answers linked machines) and links (the Macs this one controls)
   clients.py          endpoints and client setup (Qwen Code, Hermes)
   chat_store.py chat_worker.py chat_agents.py  chats and turns (SQLite), the queue, the agents
+  chat_git.py chat_proc.py  the branches and folders of chats; running programs for them
   status.py server.py the status payload and the HTTP API
 ui/
   index.html style.css  the window and its glass design
