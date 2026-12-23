@@ -14,6 +14,9 @@ class ChatPageTest(NodePageTest):
     def test_typing_while_sending(self):
         self.scenario("typing_while_sending")
 
+    def test_two_messages_right_after_each_other(self):
+        self.scenario("two_messages_right_after_each_other")
+
     def test_switching_during_a_poll(self):
         self.scenario("switching_during_a_poll")
 

@@ -90,6 +90,16 @@ const scenarios = {
     assert.equal(box(root).value, "");
   },
 
+  async two_messages_right_after_each_other() {
+    const root = await open([C1], [HERMES]);
+    await need(threadReq(), "c1 thread").answer(thread([]));
+    await send(root, "first");
+    await need(sendReq(), "first send").answer({});
+    assert.equal(box(root).value, "");
+    await send(root, "second");  // the page is still loading what the first one changed
+    assert.equal(need(sendReq(), "second send").body.text, "second");
+  },
+
   async switching_during_a_poll() {
     const root = await open(BOTH, [HERMES]);
     await need(threadReq(), "c1 thread").answer(thread([turn("t1", "one", 1)]));

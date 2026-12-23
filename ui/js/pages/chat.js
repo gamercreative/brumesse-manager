@@ -699,7 +699,7 @@ async function sendMessage(isRetry = false) {
   const pe = pageEpoch;
   const target = state.target;
 
-  let cid = openId;
+  let cid = openId, te;
   sending = true;
   updateComposerButtons();
   try {
@@ -714,24 +714,27 @@ async function sendMessage(isRetry = false) {
       setOpen(cid);
       store.set("chat.open." + target, cid);
     }
-    const te = threadEpoch;
+    te = threadEpoch;
     await api("/api/chat/send", { id: cid, text, key });
     if (!root || pe !== pageEpoch || target !== state.target) return;
     if (input.value === text) input.value = "";  // keep what was typed while this was on its way
     if (failedSend && failedSend.cid === cid) failedSend = null;
-    await fetchMeta(pe, target);
-    if (!root || pe !== pageEpoch || target !== state.target) return;
-    renderList();
-    await fetchThread(pe, te, target, cid, true);
-    scheduleNextPoll();
   } catch (e) {
     if (!root || pe !== pageEpoch || target !== state.target) return;
     failedSend = { cid, text, key, error: e.message || "Send failed" };
     toast(failedSend.error);
+    return;
   } finally {
+    // The server has it, so the next message can go. Waiting for the refresh below would swallow it.
     sending = false;
     if (root && pe === pageEpoch && target === state.target) updateComposerButtons();
   }
+  try {
+    if (!await fetchMeta(pe, target)) return;
+    renderList();
+    await fetchThread(pe, te, target, cid, true);
+  } catch (e) { /* the next poll shows it */ }
+  if (root && pe === pageEpoch && target === state.target) scheduleNextPoll();
 }
 
 async function stopActiveTurn() {
