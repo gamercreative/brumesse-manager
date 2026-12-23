@@ -282,3 +282,48 @@ them), the helper and sudo rule, `install-linux.sh`, systemd-run, journal access
   drops the Fans page and the GPU stat), Settings is read-only for the linked machine, a runner
   without a manifest gets the fixed pages, a "future" runner gets update notes, and a runner that
   sends HTML in every field gets it shown as text with nothing run.
+
+## Files
+
+Python standard library only (macOS's `/usr/bin/python3` is enough), a plain HTML/CSS/JS window,
+and a small Swift app around it.
+
+```
+manager.py            entry point (terminal and the app)
+config.example.json   what config.json looks like; your settings live outside the repo
+hm/
+  platform/           what differs per OS: base.py (shared POSIX parts), darwin.py (macOS), linux.py (systemd)
+  registry.py         actions, status cards, pages and panels (the manifest), and what a linked machine may run
+  overview.py         the Overview page as panels
+  settings_form.py    the Settings page as a form panel, and what it may save
+  config.py paths.py  settings layers, every file location
+  system.py           memory, GPU limit, stay awake, network addresses
+  ollama.py           Ollama: environment, models, load/unload, pull/delete, its cards and actions
+  llama.py            llama.cpp: presets, the server, benchmark, its card and actions
+  gguf.py library.py  reading GGUF headers; GGUF files, Ollama models and tuned presets
+  hermes.py           Hermes config, gateway and desktop
+  engines.py          one engine at a time
+  lifecycle.py        Apply, Start all, Stop all, start at login
+  watchdog.py supervise.py  what to keep running, and restarting it (supervise.py: what you asked for)
+  health.py sensors.py  the Health page and its loop; temperatures of any machine
+  health_store.py alerts.py rules.py  a week of readings (SQLite), alerts, "when this, do that"
+  remote.py           runner (answers linked machines) and links (the Macs this one controls)
+  clients.py          endpoints and client setup (Qwen Code, Hermes)
+  chat_store.py chat_worker.py chat_agents.py  chats and turns (SQLite), the queue, the agents
+  chat_git.py chat_proc.py  the branches and folders of chats; running programs for them
+  status.py server.py the status payload and the HTTP API
+ui/
+  index.html style.css  the window and its glass design
+  js/core.js js/main.js shared helpers, the sidebar, polling, the device switch
+  js/pages/*.js         the custom pages (llama.cpp, Models, Chat, Benchmark, Fans, Clients, Devices, Logs)
+  js/lib/*.js           logic without a browser: code blocks, search, notifications
+  js/panels/*.js        the generic panels other pages are made of (meter, table, form, ...)
+modules/              drop-in packages that add cards, actions and pages without touching hm/ or ui/
+app/main.swift        the macOS window (vibrancy) and menu-bar icon; build-app.sh builds it
+app/icon.png          the app icon, made by app/make_icon.py from app/icon-photo.jpg
+app/MenuIcon*.png     the menu-bar silhouette; ui/brand.png is the sidebar's copy of the icon
+install-linux.sh      the systemd user service on Linux; linux/ollama-helper is its root helper
+```
+
+The window's server listens on 127.0.0.1 only, checks the Host header and needs a per-run token,
+so other web pages can't drive it.

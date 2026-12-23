@@ -1,0 +1,33 @@
+name: Something doesn't work
+description: Brumesse does something wrong, or nothing at all
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: The steps that lead to it help most. A screenshot is welcome.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: At the bottom of the sidebar.
+      placeholder: "2.7"
+    validations:
+      required: true
+  - type: input
+    id: machine
+    attributes:
+      label: Machine and system
+      placeholder: MacBook Air M3, macOS 26.1
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Status and logs
+      description: |
+        What `python3 manager.py status` prints, and the lines around the problem from the Logs page.
+        Read them before you paste: they can name files and machines. Never paste a key or a pairing code.
+      render: text

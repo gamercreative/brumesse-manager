@@ -302,6 +302,8 @@ and stop.
 - [ ] **2.5 Ready for other people** (`work/open`). LICENSE, CONTRIBUTING, issue template, a short README with one
   screenshot (fake machine names), long parts moved to `docs/`. A stranger test on Linux and macOS with
   nothing installed. Release v2.7.
+  Done on 2026-12-23: Apache-2.0, CONTRIBUTING, issue forms, the short README and its screenshot (made-up readings).
+  The long parts are in `docs/GUIDE.md`, `LINKING.md`, `CHAT.md` and `LINUX.md`. Left: the stranger test, then the release.
 
 # Progress log
 
