@@ -5,6 +5,20 @@ enough to continue the job from a new session: read it, then `docs/ARCHITECTURE.
 `docs/CHAT_SPEC.md` and `docs/chat/PHASE_0.md` to `PHASE_3.md`. Tick a box only when its check
 passes. Add a line to the progress log for every slice.
 
+## Mission and finish line
+
+Brumesse is the caretaker of the agents, like a mother with her children. They do the work; she gives them a
+model, knows how each one is, helps the one that falls, and calls you when she can't.
+
+- **Finish line:** seven days in a row in which Hermes and Qwen Code work on two linked Macs and the owner steps
+  in only when Brumesse asks.
+- **Test for a new idea:** which agent is better cared for with this? If none, does it help to see how they are, or
+  to hear when one needs you? Two times no: not in the plan.
+- **Frozen until the finish line (bug fixes only):** diff, checks and pull requests in the chat, benchmark, fans,
+  setup for other apps.
+- **Testing stops:** one joint test, then only blockers are fixed. A blocker: an agent can't work, work is lost,
+  Brumesse stays quiet when she should call, or keeps calling for nothing. The rest waits until after.
+
 ## Goal
 
 1. **Land and clean.** The chat work is fixed, tested on macOS and Linux, and merged. `main` is the
@@ -29,7 +43,7 @@ passes. Add a line to the progress log for every slice.
 - Brumesse can open a PR. It never merges one: no button, route or command.
 - Chat, remote chat and Full mode are separate switches, all off by default.
 - The home server must work without Tailscale. The Pro only serves the model.
-- The desktop companion that is also called Brumesse is another project.
+- The avatar is a later add-on that reads what the Manager knows. It needs no change to the core.
 
 ## Rules (reject any diff that breaks one)
 
@@ -353,3 +367,6 @@ and stop.
   outside Full mode when the chat changed Qwen Code's own settings, because those can start programs; what a check leaves
   behind is cleaned up, so it isn't in the next commit; the Mac app opens https links in the browser, which the pull request
   link needs; `chat full on|off`. The box stays open until one real run with a real model on a throwaway repo.
+- 2026-12-23, agent care: `hm/agents.py` adds the Agents panel and the alerts for an agent without a model, a job that
+  may be stuck, and a linked machine. It is what the seven days can't succeed without. Tests in `test_agents`. Left:
+  the same on the real Macs.

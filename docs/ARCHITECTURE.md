@@ -13,7 +13,7 @@ Imports point down only. A module may import anything in a lower layer, never a 
 | 1 platform | `platform/` (`base`, `darwin`, `linux`) | everything that differs per OS |
 | 2 plumbing | `paths`, `config`, `jobs`, `registry`, `secure`, `supervise` | file locations, settings layers, actions/cards/panels, TLS for links, which services you asked for |
 | 3 engines | `system`, `gguf`, `ollama`, `llama`, `hermes`, `fans`/`smc` (Mac), `sensors` | one module per thing Brumesse runs |
-| 4 rules | `engines`, `library`, `lifecycle`, `remote`, `clients`, `processes`, `bench`, `chat_store`, `chat_proc`, `chat_git`, `chat_agents`, `chat_worker`, `watchdog`, `health_store`, `alerts`, `rules`, `health` | built on the engines |
+| 4 rules | `engines`, `library`, `lifecycle`, `remote`, `clients`, `processes`, `bench`, `chat_store`, `chat_proc`, `chat_git`, `chat_agents`, `chat_worker`, `watchdog`, `health_store`, `alerts`, `rules`, `health`, `agents` | built on the engines |
 | 5 surface | `status`, `manifest`, `server`, `cli` | what the window and the terminal call |
 | 6 UI | `ui/` | draws data from layer 5, local or linked |
 
@@ -153,6 +153,20 @@ card, button, CLI command and remote capability all disappear together.
   way back, so a value that hovers around it doesn't alert twice.
 - **Rules** are data: a condition and an action from fixed lists in `rules.py`. A linked machine can
   see them and can dismiss alerts, but can't add or change a rule.
+
+## Agents (`hm/agents.py`)
+
+- **A third loop**, every 30 s in its own thread, because a linked machine that is off takes seconds to fail.
+  It only looks and alerts. It never restarts a model or ends a job.
+- **Which model:** read from the agent's own settings, so the panel shows what the agent really uses. Only an
+  address on this machine or the local network is asked. A company's API never is.
+- **No model:** an alert after 3 minutes of silence, while the agent is up or has a job. Not for an engine
+  that you stopped here, or that the watchdog already gave up on.
+- **Maybe stuck:** a running chat job without an event for `alert_job_minutes` (20). Waiting for your answer
+  doesn't count.
+- **Linked machines:** their open alerts are repeated here under `link:<link>:<id>` and end when they end
+  there. Such copies are never sent on, or two machines linked both ways would repeat them forever.
+- Neither the panel nor these alerts hold a chat title: a device without the chat right sees them too.
 
 ## Where I disagree with the plan, and other decisions
 
@@ -307,6 +321,7 @@ hm/
   watchdog.py supervise.py  what to keep running, and restarting it (supervise.py: what you asked for)
   health.py sensors.py  the Health page and its loop; temperatures of any machine
   health_store.py alerts.py rules.py  a week of readings (SQLite), alerts, "when this, do that"
+  agents.py           the agents: their model, their jobs, and the alerts about them
   remote.py           runner (answers linked machines) and links (the Macs this one controls)
   clients.py          endpoints and client setup (Qwen Code, Hermes)
   chat_store.py chat_worker.py chat_agents.py  chats and turns (SQLite), the queue, the agents

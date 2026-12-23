@@ -19,7 +19,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # Importing these registers their cards, actions, pages and panels.
-from . import (bench, chat_agents, chat_git, chat_store, chat_worker, clients, fans, health, hermes, lifecycle,  # noqa: F401
+from . import (agents, bench, chat_agents, chat_git, chat_store, chat_worker, clients, fans, health, hermes, lifecycle,  # noqa: F401
                library, llama, modules, ollama, overview, paths, registry, remote, settings_form, system)
 from . import VERSION
 from .config import machine_name, save_settings, settings, settings_lock

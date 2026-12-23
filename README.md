@@ -1,7 +1,9 @@
 # Brumesse
 
-*Brume* is French for mist. Brumesse runs the local AI models on your own machines: one window that starts
-**Ollama** and **llama.cpp**, keeps them healthy, and gives your apps an OpenAI-compatible address to use.
+*Brume* is French for mist. Brumesse takes care of your AI agents, so they can do their work on your own
+machines without you watching over them. She gives agents such as **Hermes** and **Qwen Code** a local model
+to think with, through **Ollama** or **llama.cpp**, keeps what they need running, and tells you when something
+needs you.
 
 ![The Overview page, with made-up readings](docs/images/overview.png)
 

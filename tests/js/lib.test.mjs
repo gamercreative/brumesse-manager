@@ -57,4 +57,6 @@ test("the count in the menu bar", () => {
   assert.equal(waitingCount({}), 0);
   assert.equal(waitingCount({ chat_turns: "x", alerts: {} }), 0);
   assert.equal(waitingCount({ chat_turns: [null, { status: "waiting_approval" }, { status: "running" }], alerts: [{ id: "hot" }] }), 2);
+  // A linked machine's alerts are repeated among this machine's own: not counted twice.
+  assert.equal(waitingCount({ chat_turns: [{ status: "waiting_approval" }], alerts: [{ id: "hot" }] }, true), 1);
 });

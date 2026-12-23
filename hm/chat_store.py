@@ -292,6 +292,19 @@ def attention(db_path=None):
     return [dict(r) for r in rows]
 
 
+def active_turns(db_path=None):
+    """The jobs that run, wait for an answer or are queued, oldest first, without their text:
+    [{id, agent, status, started, last_event}]."""
+    if not os.path.exists(db_path or paths.CHAT_DB):
+        return []  # looking must not create the file
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT t.id, c.agent, t.status, t.started, (SELECT MAX(e.created) FROM events e WHERE e.turn_id = t.id "
+            "AND e.chat_id = t.chat_id) AS last_event FROM turns t JOIN chats c ON c.id = t.chat_id "
+            "WHERE t.status IN ('queued', 'running', 'waiting_approval') ORDER BY t.created, t.rowid").fetchall()
+    return [dict(r) for r in rows]
+
+
 def export_turns(since=0.0, db_path=None):
     """Every turn of the open chats made at or after `since` (a timestamp), oldest first, for a record
     outside Brumesse. No path of this machine is in it."""

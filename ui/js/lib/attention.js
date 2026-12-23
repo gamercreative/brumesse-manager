@@ -23,7 +23,8 @@ export function chatNews(before, sent) {
 }
 
 // How many things on a machine wait for you: approvals, and the open alerts of its health checks.
-export function waitingCount(status) {
+// Alerts of a linked machine are among this machine's own already, so of that one only approvals count.
+export function waitingCount(status, linked = false) {
   if (!status) return 0;
-  return list(status.chat_turns).filter((t) => t.status === "waiting_approval").length + list(status.alerts).length;
+  return list(status.chat_turns).filter((t) => t.status === "waiting_approval").length + (linked ? 0 : list(status.alerts).length);
 }

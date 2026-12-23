@@ -166,7 +166,7 @@ let lastBadge = null;
 function report(id, st) {
   const { seen, notes } = chatNews(seenTurns[id] || null, st.chat_turns);
   seenTurns[id] = seen;
-  const badge = waitingCount(state.local) + (isRemote() ? waitingCount(state.status) : 0);
+  const badge = waitingCount(state.local) + (isRemote() ? waitingCount(state.status, true) : 0);
   const news = document.hasFocus() ? [] : notes;  // you are looking at it already
   if (badge === lastBadge && !news.length) return;
   lastBadge = badge;

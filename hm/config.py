@@ -47,6 +47,7 @@ DEFAULTS = {
     # health: alert when hotter than this (°C) for 5 minutes, or with less free disk (GB); 0: no alert
     "alert_temp": 95,
     "alert_disk_gb": 10,
+    "alert_job_minutes": 20,  # a chat job without a sign of life for this long; 0: no alert
     "notify": True,  # also as a notification of the OS, where it has them
     "rules": [],     # "when this, do that": see rules.py
     # linking machines: this one answers a configurator (the Air) on runner_bind:runner_port when enabled

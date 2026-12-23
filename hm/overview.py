@@ -38,7 +38,7 @@ def engines(s, remote):
 
 @panel("overview", "alerts", "actions", "", 20, refresh=2)
 def alerts(s, remote):
-    st, items = status.recent(remote), health.alert_items()
+    st, items = status.recent(remote), health.alert_items(remote)
     if st["engine_conflict"]:
         items.append({"title": "Two engines hold a model", "text": st["engine_conflict"], "tone": "warn",
                       "buttons": [{"action": "stop:llama", "label": "Stop llama.cpp"},
