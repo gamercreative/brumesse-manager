@@ -13,7 +13,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 swiftc -O -target "$(uname -m)-apple-macos13.0" -o "$APP/Contents/MacOS/$NAME" "$DIR/app/main.swift" \
-  -framework Cocoa -framework WebKit
+  -framework Cocoa -framework WebKit -framework UserNotifications
 
 # App icon from app/icon.png (1024 px, made by app/make_icon.py from app/icon-photo.jpg)
 ICONSET="$DIR/build/AppIcon.iconset"; rm -rf "$ICONSET"; mkdir -p "$ICONSET"

@@ -1,4 +1,6 @@
 import { api, $, esc, icon, toast, store, setHTML, state, isRemote, targetName } from "../core.js";
+import { splitBlocks } from "../lib/format.js";
+import { filterChats, ordinal, queuePlaces } from "../lib/chats.js";
 
 let root = null;
 let pollTimer = null;
@@ -16,17 +18,15 @@ let sending = false;
 let failedSend = null;
 let threadLoad = null;  // the newest load of a thread: {te, done}
 let lastRenderedEmpty = null;
+let renaming = null;    // {cid, title, saving} while the title of the open chat is being edited
+let query = "";         // what the search box holds
+let found = null;       // the machine's answer to it, null until it is there
+let searching = false;
+let searchTimer = null;
 
 function makeKey() {
   if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
   return "k-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
-}
-
-function ordinal(n) {
-  const mod100 = n % 100;
-  if (mod100 >= 11 && mod100 <= 13) return n + "th";
-  const suf = { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th";
-  return n + suf;
 }
 
 function dotClass(status) {
@@ -91,72 +91,121 @@ function currentActiveTurn() {
     || null;
 }
 
-// Render text into prose blocks (preserving line breaks) and <pre> blocks for ``` fences.
-// Uses textContent exclusively so untrusted agent/user strings can never inject HTML.
+// A button that copies `text`; main.js handles the click. The caller can change dataset.copy later.
+function copyButton(text, label) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "btn small ghost chat-copy";
+  b.title = b.ariaLabel = label;
+  b.innerHTML = icon("copy");
+  b.dataset.copy = text;
+  return b;
+}
+
+// Uses textContent for everything that came from an agent or a person, so it can never inject HTML.
 function fillFormattedText(container, text) {
   container.textContent = "";
-  const src = String(text ?? "");
-  if (!src) return;
-  const re = /```(?:[^\r\n`]*\r?\n)?([\s\S]*?)```/g;
-  let pos = 0;
-  let m;
-  while ((m = re.exec(src)) !== null) {
-    if (m.index > pos) {
+  for (const block of splitBlocks(text)) {
+    if (block.type === "prose") {
       const prose = document.createElement("div");
       prose.className = "chat-prose";
-      prose.textContent = src.slice(pos, m.index);
+      prose.textContent = block.text;
       container.appendChild(prose);
+      continue;
     }
+    const box = document.createElement("div");
+    box.className = "chat-code";
+    const bar = document.createElement("div");
+    bar.className = "chat-code-bar";
+    const lang = document.createElement("span");
+    lang.textContent = block.lang;
+    bar.append(lang, copyButton(block.text, "Copy code"));
     const pre = document.createElement("pre");
-    pre.textContent = m[1].replace(/\r?\n$/, "");
-    container.appendChild(pre);
-    pos = re.lastIndex;
-  }
-  if (pos < src.length) {
-    const tail = src.slice(pos);
-    const fence = tail.indexOf("```");
-    if (fence !== -1) {
-      if (fence > 0) {
-        const prose = document.createElement("div");
-        prose.className = "chat-prose";
-        prose.textContent = tail.slice(0, fence);
-        container.appendChild(prose);
-      }
-      let code = tail.slice(fence + 3);
-      const nl = code.search(/\r?\n/);
-      if (nl !== -1 && nl < 40 && !/[\s`]/.test(code.slice(0, nl))) {
-        code = code.slice(nl + (code[nl] === "\r" && code[nl + 1] === "\n" ? 2 : 1));
-      }
-      const pre = document.createElement("pre");
-      pre.textContent = code;
-      container.appendChild(pre);
-    } else {
-      const prose = document.createElement("div");
-      prose.className = "chat-prose";
-      prose.textContent = tail;
-      container.appendChild(prose);
-    }
+    pre.textContent = block.text;
+    box.append(bar, pre);
+    container.appendChild(box);
   }
 }
+
+const isRunning = (chat) => !!(meta.queue && meta.queue.running && meta.queue.running.chat_id === chat.id);
+
+// The place of a chat's next message, unless one of its messages is being answered right now.
+const placePill = (chat) => chat.queue_pos && !isRunning(chat)
+  ? `<span class="pill warn">${esc(ordinal(chat.queue_pos))} in line</span>` : "";
 
 function renderList() {
   if (!root) return;
   const box = $("#chatList", root);
-  if (!meta.chats.length) {
-    setHTML(box, '<div class="empty" style="padding:18px 8px">No chats yet.</div>');
-    return;
-  }
-  const html = meta.chats.map((c) => {
+  const empty = (text) => setHTML(box, `<div class="empty" style="padding:18px 8px">${text}</div>`);
+  if (!meta.chats.length) return empty("No chats yet.");
+  const hits = filterChats(meta.chats, query, found);
+  if (!hits.length) return empty(searching ? "Searching…" : "No chat matches.");
+  const html = hits.map(({ chat: c, snippet }) => {
     const sel = c.id === openId ? " sel" : "";
-    const title = String(c.title || "New chat").slice(0, 60);
-    const queueText = c.queue_pos ? `<span class="pill warn">${esc(ordinal(c.queue_pos))} in line</span>` : "";
     const repoTag = c.repo ? `<span>· ${esc(c.repo)}</span>` : "";
     return `<button type="button" class="chat-item${sel}" data-chat="${esc(c.id)}">
-      <div class="chat-item-top"><span class="dot ${dotClass(c.status)}"></span><span class="chat-item-title">${esc(title)}</span></div>
-      <div class="chat-item-meta"><span>${esc(agentLabel(c.agent))}</span>${repoTag}${queueText}</div>
+      <div class="chat-item-top"><span class="dot ${dotClass(c.status)}"></span><span class="chat-item-title">${esc(c.title || "New chat")}</span></div>
+      ${snippet ? `<div class="chat-item-snippet">${esc(snippet)}</div>` : ""}
+      <div class="chat-item-meta"><span>${esc(agentLabel(c.agent))}</span>${repoTag}${placePill(c)}</div>
     </button>`;
   }).join("");
   setHTML(box, html);
+}
+
+// Titles match while you type. The machine also looks inside the messages, once you pause.
+function setSearch(text) {
+  query = text;
+  found = null;
+  clearTimeout(searchTimer);
+  searching = !!query.trim();
+  if (searching) searchTimer = setTimeout(searchMessages, 250);
+  renderList();
+}
+
+async function searchMessages() {
+  const pe = pageEpoch, target = state.target, asked = query;
+  let answer = null;
+  try { answer = (await api(`/api/chat/search?q=${encodeURIComponent(asked.trim())}`)).found; }
+  catch (e) { /* an older Brumesse on that machine: the titles still match */ }
+  if (!root || pe !== pageEpoch || target !== state.target || asked !== query) return;
+  found = answer;
+  searching = false;
+  renderList();
+}
+
+function startRename() {
+  const chat = meta.chats.find((c) => c.id === openId);
+  if (!chat) return;
+  renaming = { cid: chat.id, title: chat.title || "" };
+  renderHead();
+  const input = $("#chatTitle", root);
+  input.focus();
+  input.select();
+}
+
+function endRename() {
+  renaming = null;
+  renderHead();
+}
+
+async function saveRename() {
+  if (!renaming || renaming.saving) return;
+  const job = renaming, target = state.target;
+  const title = $("#chatTitle", root).value.trim();
+  if (!title || title === job.title) return endRename();
+  job.saving = true;
+  try {
+    const saved = (await api("/api/chat/rename", { id: job.cid, title })).title;
+    if (!root || target !== state.target) return;
+    const chat = meta.chats.find((c) => c.id === job.cid);
+    if (chat) chat.title = saved;
+    if (renaming === job) endRename();
+    renderList();
+  } catch (e) {
+    job.saving = false;
+    if (!root || target !== state.target) return;
+    toast(e.message === "not found" ? `${targetName()} needs a newer Brumesse to rename chats.` : e.message);
+  }
 }
 
 function renderHead() {
@@ -198,9 +247,15 @@ function renderHead() {
   const agent = (meta.agents || []).find((a) => a.name === chat.agent);
   const mode = agent && (agent.modes || []).length ? chat.mode : "";
   const active = currentActiveTurn();
-  let badge = "";
-  if (chat.queue_pos) {
-    badge = `<span class="pill warn">${esc(ordinal(chat.queue_pos))} in line</span>`;
+  if (renaming) {  // the same markup on every poll, so what is being typed stays
+    setHTML(head, `<input id="chatTitle" class="chat-title-input" aria-label="Chat title" maxlength="100" value="${esc(renaming.title)}">
+      <button type="button" class="btn small primary" id="chatTitleSave">Save</button>
+      <button type="button" class="btn small" id="chatTitleCancel">Cancel</button>`);
+    return;
+  }
+  let badge = placePill(chat);
+  if (badge) {
+    // waiting in line says more than "Queued"
   } else if (active) {
     badge = `<span class="pill warn"><span class="dot busy"></span>${esc(statusLabel(active.status))}</span>`;
   } else if (chat.status) {
@@ -208,6 +263,7 @@ function renderHead() {
     badge = `<span class="pill ${cls}">${esc(statusLabel(chat.status))}</span>`;
   }
   setHTML(head, `<div class="chat-head-title">${esc(chat.title || "New chat")}</div>
+    <button type="button" class="btn small ghost icon" id="chatRename" title="Rename" aria-label="Rename">${icon("edit")}</button>
     <span class="pill">${esc(agentLabel(chat.agent))}</span>
     ${chat.repo ? `<span class="pill">${esc(chat.repo)}</span>` : ""}
     ${mode ? `<span class="pill">${esc(mode)}</span>` : ""}
@@ -267,9 +323,9 @@ function createTurnView(turn) {
   const userMsg = document.createElement("div");
   userMsg.className = "chat-msg user";
   const userBody = document.createElement("div");
-  userBody.className = "chat-prose";
-  userBody.textContent = turn.prompt || "";
-  userMsg.appendChild(userBody);
+  userBody.className = "chat-body";
+  fillFormattedText(userBody, turn.prompt);
+  userMsg.append(userBody, copyButton(turn.prompt || "", "Copy message"));
 
   const agentMsg = document.createElement("div");
   agentMsg.className = "chat-msg agent";
@@ -293,7 +349,10 @@ function createTurnView(turn) {
   const statusEl = document.createElement("div");
   statusEl.className = "chat-turn-status hidden";
 
-  agentMsg.append(toolsDetails, bodyEl, notesEl, approvalEl, statusEl);
+  const copyEl = copyButton("", "Copy answer");
+  copyEl.classList.add("hidden");
+
+  agentMsg.append(toolsDetails, bodyEl, notesEl, approvalEl, statusEl, copyEl);
   wrap.append(userMsg, agentMsg);
 
   return {
@@ -305,6 +364,7 @@ function createTurnView(turn) {
     notesEl,
     approvalEl,
     statusEl,
+    copyEl,
     toolCount: 0,
     toolResultCount: 0,
     textChunks: [],
@@ -384,26 +444,27 @@ function syncApproval(tv, turn) {
   tv.approvalEl.appendChild(btns);
 }
 
-function syncTurnView(tv, turn) {
+function syncTurnView(tv, turn, place) {
   const displayText = turn.answer !== null && turn.answer !== undefined && turn.answer !== ""
     ? String(turn.answer)
     : tv.textChunks.join("");
   if (displayText !== tv.renderedBody) {
     tv.renderedBody = displayText;
     fillFormattedText(tv.bodyEl, displayText);
+    tv.copyEl.dataset.copy = displayText;
+    tv.copyEl.classList.toggle("hidden", !displayText);
   }
 
   syncApproval(tv, turn);
 
-  const stKey = `${turn.status}|${turn.error || ""}|${turn.stop ? 1 : 0}`;
+  const stKey = `${turn.status}|${turn.error || ""}|${turn.stop ? 1 : 0}|${place || ""}`;
   if (stKey !== tv.renderedStatus) {
     tv.renderedStatus = stKey;
     tv.statusEl.textContent = "";
     tv.statusEl.className = "chat-turn-status";
 
     if (turn.status === "queued") {
-      const chat = meta.chats.find((c) => c.id === turn.chat_id);
-      tv.statusEl.textContent = chat && chat.queue_pos ? `Queued (${ordinal(chat.queue_pos)} in line)` : "Queued";
+      tv.statusEl.textContent = place ? `Queued (${ordinal(place)} in line)` : "Queued";
     } else if (turn.status === "running") {
       const sp = document.createElement("div");
       sp.className = "spinner";
@@ -464,9 +525,10 @@ function renderStream(newTurns, newEvents, forceScroll) {
     const tv = turnViews.get(ev.turn_id);
     if (tv) appendEventToView(tv, ev);
   }
+  const places = queuePlaces(meta.queue);
   for (const t of newTurns) {
     const tv = turnViews.get(t.id);
-    if (tv) syncTurnView(tv, t);
+    if (tv) syncTurnView(tv, t, places.get(t.id));
   }
 
   if (atBottom) stream.scrollTop = stream.scrollHeight;
@@ -486,6 +548,7 @@ function resetStreamState() {
 // The only place that changes which chat is open: what was still loading for the old one is stale.
 function setOpen(cid) {
   openId = cid;
+  renaming = null;
   threadEpoch += 1;
   resetStreamState();
 }
@@ -718,6 +781,9 @@ export default {
     meta = { agents: [], repos: [], chats: [], queue: null };
     sending = false;
     failedSend = null;
+    query = "";
+    found = null;
+    searching = false;
     setOpen(null);
 
     el.innerHTML = `<div class="chat-layout">
@@ -727,6 +793,7 @@ export default {
           <div class="spacer"></div>
           <button type="button" class="btn small primary" id="newChatBtn">${icon("plus")}New</button>
         </div>
+        <input type="search" id="chatSearch" aria-label="Search chats" placeholder="Search titles and messages" maxlength="200">
         <div class="chat-list" id="chatList"><div class="empty" style="padding:18px 8px">Loading…</div></div>
       </aside>
       <section class="glass chat-main">
@@ -759,6 +826,8 @@ export default {
 
     el.addEventListener("click", (e) => {
       if (e.target.closest("#newChatBtn")) {
+        $("#chatSearch", el).value = "";
+        setSearch("");  // or the new chat could be missing from the list
         selectChat(null);
         return;
       }
@@ -767,6 +836,9 @@ export default {
         selectChat(chatBtn.dataset.chat);
         return;
       }
+      if (e.target.closest("#chatRename")) return startRename();
+      if (e.target.closest("#chatTitleSave")) return saveRename();
+      if (e.target.closest("#chatTitleCancel")) return endRename();
       if (e.target.closest("#chatRetryBtn")) {
         sendMessage(true);
         return;
@@ -787,6 +859,13 @@ export default {
       }
     });
 
+    el.addEventListener("keydown", (e) => {
+      if (e.target.id !== "chatTitle" || e.isComposing) return;
+      if (e.key === "Enter") saveRename();
+      else if (e.key === "Escape") endRename();
+    });
+    $("#chatSearch", el).addEventListener("input", (e) => setSearch(e.target.value));
+
     const input = $("#chatInput", el);
     input.addEventListener("input", () => {
       if (failedHere() && input.value !== failedSend.text) failedSend = null;
@@ -805,6 +884,7 @@ export default {
     pageEpoch += 1;
     threadEpoch += 1;
     clearTimeout(pollTimer);
+    clearTimeout(searchTimer);
     pollTimer = null;
     root = null;
   },

@@ -1,7 +1,8 @@
 // App shell: sidebar, device switcher, page router, polling, activity panel.
 // The sidebar comes from the controlled machine's manifest (GET /api/manifest): its own pages
 // drawn by the generic panel renderers, plus the custom pages whose JS ships with this window.
-import { state, api, emit, on, $, $$, esc, icon, act, doAct, copyText, armed, toast, store, isRemote, targetName, actionBtn } from "./core.js";
+import { state, api, emit, on, $, $$, esc, icon, act, doAct, copyText, armed, toast, store, isRemote, targetName, actionBtn, tellApp } from "./core.js";
+import { chatNews, waitingCount } from "./lib/attention.js";
 import { makePage, UPDATE_NOTE } from "./panels/page.js";
 import overview from "./pages/overview.js";
 import llama from "./pages/llama.js";
@@ -158,6 +159,20 @@ function renderActivity() {
   if (j.running && !j.lines.length) activityOpen = activityOpen || false;
 }
 
+const seenTurns = {};  // "local" or link id -> the chat turns at its last status
+let lastBadge = null;
+
+// Tells the Mac app what waits for you on the machine whose status just came in.
+function report(id, st) {
+  const { seen, notes } = chatNews(seenTurns[id] || null, st.chat_turns);
+  seenTurns[id] = seen;
+  const badge = waitingCount(state.local) + (isRemote() ? waitingCount(state.status) : 0);
+  const news = document.hasFocus() ? [] : notes;  // you are looking at it already
+  if (badge === lastBadge && !news.length) return;
+  lastBadge = badge;
+  tellApp({ badge, notes: news });
+}
+
 async function pollStatus() {
   const target = state.target;
   try {
@@ -172,6 +187,7 @@ async function pollStatus() {
     else { $("#pageSub").textContent = "Lost connection to the manager: " + e.message; return; }
   }
   if (!isRemote()) { state.local = state.status; state.links = state.local.links || []; }
+  if (!remoteError) report(target, state.status);
   const v = state.status && state.status.version;
   if (v && versions[state.target] && versions[state.target] !== v) delete manifests[state.target];
   if (v) versions[state.target] = v;
@@ -190,7 +206,7 @@ async function pollStatus() {
 
 async function pollLocal() {
   if (!isRemote()) return;
-  try { state.local = await api("/api/status", undefined, { local: true }); state.links = state.local.links || []; renderDevices(); }
+  try { state.local = await api("/api/status", undefined, { local: true }); state.links = state.local.links || []; renderDevices(); report("local", state.local); }
   catch (e) { /* the remote poll reports problems */ }
 }
 
@@ -206,6 +222,7 @@ function showPage(id) {
   // A new element for every page, so the last page's listeners go away with the old one. With one element
   // for all, a page opened twice ran each click twice, and one click got past "click again to confirm".
   const view = $("#view").cloneNode(false);
+  view.inert = false;  // see switchTarget
   $("#view").replaceWith(view);
   page.mount(view);
   renderChrome();
@@ -220,6 +237,7 @@ async function switchTarget(id) {
   state.status = isRemote() ? null : state.local;
   delete manifests[id];  // it may have been updated or restarted since: one small request
   switching = true;
+  $("#view").inert = true;  // it still shows the last machine, but a click would already reach the new one
   await settle([id]);
   switching = false;
   if (id !== state.target) return;  // switched again while this one loaded
@@ -272,6 +290,8 @@ on("goto", (id) => showPage(id));
 })();
 setInterval(pollStatus, 2000);
 setInterval(pollLocal, 5000);
+// A notification opens the page it is about.
+window.openPage = (id) => showPage(id);
 // The app's menu-bar items call act('start:llama') and friends: always on this machine.
 window.act = async (name) => {
   try { await api("/api/action", { name }, { local: true }); } catch (e) { toast(e.message); }

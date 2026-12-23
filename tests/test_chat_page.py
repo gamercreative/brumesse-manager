@@ -46,3 +46,21 @@ class ChatPageTest(NodePageTest):
 
     def test_the_message_box_has_a_name(self):
         self.scenario("the_message_box_has_a_name")
+
+    def test_each_queued_message_has_its_own_place(self):
+        self.scenario("each_queued_message_has_its_own_place")
+
+    def test_messages_and_code_can_be_copied(self):
+        self.scenario("messages_and_code_can_be_copied")
+
+    def test_renaming_survives_a_poll(self):
+        self.scenario("renaming_survives_a_poll")
+
+    def test_escape_or_another_chat_ends_renaming(self):
+        self.scenario("escape_or_another_chat_ends_renaming")
+
+    def test_search_shows_titles_at_once_and_messages_later(self):
+        self.scenario("search_shows_titles_at_once_and_messages_later")
+
+    def test_search_on_an_older_machine_uses_titles(self):
+        self.scenario("search_on_an_older_machine_uses_titles")

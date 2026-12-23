@@ -137,6 +137,11 @@ because everything shares one model. When Hermes wants approval for a command, t
 with **Allow once** and **Deny**. `chat off` lets a running message finish and starts no new one.
 Qwen Code is listed but isn't built yet.
 
+Messages and code blocks have a copy button, the pencil renames a chat, and the search box looks through
+titles, messages and answers. The Mac app counts what waits for you in the menu bar and sends a
+notification when a chat needs your approval or is finished while you look elsewhere. For a record outside
+Brumesse, `python3 manager.py chat export --since 2026-12-01` prints one JSON line per message.
+
 ## Connecting apps (Clients page)
 
 Every engine speaks the OpenAI API at `<base URL>/v1`. An app needs three values: the **base
@@ -242,6 +247,7 @@ python3 manager.py llama-cmd qwen4   # print a preset's llama-server command
 python3 manager.py bench llama
 python3 manager.py login on|off
 python3 manager.py chat on|off       # the Chat page (preview, off by default)
+python3 manager.py chat export [--since DATE]   # messages and answers as JSON lines, on this machine only
 python3 manager.py actions           # every action and whether a linked machine may run it
 ```
 
@@ -274,6 +280,7 @@ ui/
   index.html style.css  the window and its glass design
   js/core.js js/main.js shared helpers, the sidebar, polling, the device switch
   js/pages/*.js         the custom pages (llama.cpp, Models, Chat, Benchmark, Fans, Clients, Devices, Logs)
+  js/lib/*.js           logic without a browser: code blocks, search, notifications
   js/panels/*.js        the generic panels other pages are made of (meter, table, form, ...)
 modules/              drop-in packages that add cards, actions and pages without touching hm/ or ui/
 app/main.swift        the macOS window (vibrancy) and menu-bar icon; build-app.sh builds it

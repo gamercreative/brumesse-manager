@@ -40,6 +40,31 @@ jobs:
           for f in $(git ls-files 'ui/js'); do node --input-type=module --check < "$f" || { echo "BAD $f"; bad=1; }; done
           exit $bad
 
+  # A real browser on the real server. Playwright is for this check only; the app doesn't use it.
+  # WebKit on a Mac is the closest to the app's own window.
+  window:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, browser: chromium, python: python3 }
+          - { os: macos-latest, browser: webkit, python: /usr/bin/python3 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - name: Install Playwright outside the repo
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps ${{ matrix.browser }}
+      - name: Every page opens, and one chat works
+        env:
+          PYTHON: ${{ matrix.python }}
+        run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" node tests/smoke/window.mjs ${{ matrix.browser }}
+
   macos:
     runs-on: macos-latest
     timeout-minutes: 15

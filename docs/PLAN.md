@@ -274,13 +274,18 @@ and stop.
   under 64,000 tokens, then warn in Settings, Clients and `status`; don't raise the default. If the
   server is online: capture real fixtures, fix the parsers, go through the CHAT_SPEC checklist. A safe
   update path for the Pro.
-- [ ] **2.3 A window that feels finished** (`work/window`). Pure logic in `ui/js/lib/`, tested with `node --test`.
+- [x] **2.3 A window that feels finished** (`work/window`; built on `claude/project-thread-dm1liz`). Pure logic in `ui/js/lib/`, tested with `node --test`.
   A Playwright smoke test installed by CI only. Notifications and a menu-bar badge on macOS. Code
   blocks in my own messages, a copy button, rename and search. Two queued messages in one chat both
   say "1st in line": show the place of the message, not of the chat. On Devices the "New key"
   button runs out of its panel in a 1200 px window. After a switch, the llama.cpp page shows the last
   machine's server until the answer arrives. `chat export --since DATE` as JSON
   lines, local only.
+  Contract: `POST /api/chat/rename {id, title}` -> `{title}` (1 to 100 characters, doesn't move the chat);
+  `GET /api/chat/search?q=` -> `{found: [{id, snippet}]}` (open chats, 1 to 200 characters); both behind
+  `_chat_guard`. The status payload gets `chat_turns`. `tellApp({badge, notes})` in `core.js` reaches the Mac app.
+  A page drops an answer that was asked for before a switch, and takes no clicks while the switch is out.
+  Still to try on a Mac: notifications, the menu-bar count and copying inside the app window.
 - [ ] **2.4 Safe links** (`work/links`, version 2.7). `docs/adr/0001-links.md` first, for review. One key per linked
   device with `may` = view, engine, chat; the device id is signed; the old shared key gets view and
   engine only; encryption with a self-signed certificate whose fingerprint travels in the pairing code
@@ -321,3 +326,6 @@ and stop.
 - 2026-12-22, step 1.5: `land/chat` is merged as 329c5bf and CI is green there. The 12 old branches and `land/chat` are
   deleted, `v2.5.1` is tagged and pushed, and the repo description, topics and "delete branch on merge" are set.
   A fresh clone starts, equals `DEFAULTS` and shows no Chat page. Next: 1.6, with Brumesse closed.
+- 2026-12-22, phase 2.3: built in the cloud, so the Swift part is only type-checked by CI. Found on the way and fixed: a late
+  answer of the last machine could also land on Models, Benchmark, Fans, Logs and every panel, not only llama.cpp; a second
+  click on a copy button left it saying "Copied" for good; it also said so when nothing was copied.

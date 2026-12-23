@@ -212,6 +212,101 @@ const scenarios = {
     assert.deepEqual(need(sendReq(), "second try").body, failed.body);
   },
 
+  async each_queued_message_has_its_own_place() {
+    const root = await open([C1], [HERMES]);
+    await need(threadReq(), "c1 thread").answer(thread([]));
+    const queued = (id, position) => ({ turn_id: id, chat_id: "c1", position });
+    const list = (running, ...waitingTurns) => ({
+      ...meta([{ ...C1, status: "queued", queue_pos: 1 }], [HERMES]), queue: { running, queued: waitingTurns },
+    });
+    await runTimers();
+    await need(metaReq(), "poll").answer(list(null, queued("t1", 1), queued("t2", 2)));
+    await need(threadReq(), "c1 thread").answer(thread([turn("t1", "one", 1, { status: "queued" }), turn("t2", "two", 2, { status: "queued" })]));
+    assert.match(stream(root), /one.*1st in line.*two.*2nd in line/);
+    assert.ok(head(root).includes("1st in line"), `head: ${head(root)}`);
+    // The first one runs now. The second didn't change itself, but its place did.
+    await runTimers();
+    await need(metaReq(), "poll").answer(list({ turn_id: "t1", chat_id: "c1", status: "running" }, queued("t2", 1)));
+    await need(threadReq(), "c1 thread").answer(thread([turn("t1", "one", 3, { status: "running" })]));
+    assert.match(stream(root), /one.*Working.*two.*1st in line/);
+    assert.ok(!head(root).includes("in line"), `head: ${head(root)}`);
+    assert.ok(!root.querySelector("#chatList").innerHTML.includes("in line"), "the list says a running chat waits");
+  },
+
+  async messages_and_code_can_be_copied() {
+    const root = await open([C1], [HERMES]);
+    const mine = "try\n```sh\nls <b>\n```", answer = "```js\nlet a;\n```\ndone";
+    await need(threadReq(), "c1 thread").answer(thread([turn("t1", mine, 1, { answer })]));
+    const all = (el) => [el, ...el.children.flatMap(all)];
+    const texts = all(root.querySelector("#chatStream")).filter((el) => el.dataset.copy).map((el) => el.dataset.copy);
+    assert.deepEqual(texts, ["ls <b>", mine, "let a;", answer]);
+    assert.equal(all(root.querySelector("#chatStream")).filter((el) => el.tag === "pre").length, 2);
+  },
+
+  async renaming_survives_a_poll() {
+    const root = await open(BOTH, [HERMES]);
+    await need(threadReq(), "c1 thread").answer(thread([]));
+    await click(root, "#chatRename");
+    const before = head(root), headEl = root.querySelector("#chatHead");
+    assert.ok(before.includes('value="Chat c1"'), `head: ${before}`);
+    let redrawn = 0;
+    Object.defineProperty(headEl, "innerHTML", { get: () => before, set: () => { redrawn += 1; } });
+    await poll();
+    await need(threadReq(), "c1 thread after poll").answer(thread([]));
+    assert.equal(redrawn, 0, "a poll threw away the title being typed");
+    delete headEl.innerHTML;
+    root.querySelector("#chatTitle").value = " Fans <b> ";
+    root.fire("keydown", { key: "Enter", target: { id: "chatTitle" } });
+    await settle();
+    const req = need(waiting("/api/chat/rename")[0], "rename");
+    assert.deepEqual(req.body, { id: "c1", title: "Fans <b>" });
+    await req.answer({ title: "Fans <b>" });
+    assert.ok(head(root).includes("Fans &lt;b&gt;"), `head: ${head(root)}`);
+    assert.ok(root.querySelector("#chatList").innerHTML.includes("Fans &lt;b&gt;"));
+  },
+
+  async escape_or_another_chat_ends_renaming() {
+    const root = await open(BOTH, [HERMES]);
+    await need(threadReq(), "c1 thread").answer(thread([]));
+    await click(root, "#chatRename");
+    root.fire("keydown", { key: "Escape", target: { id: "chatTitle" } });
+    assert.ok(!head(root).includes("chatTitleSave"), "Escape keeps the field");
+    await click(root, "#chatRename");
+    await click(root, "[data-chat]", { chat: "c2" });
+    assert.ok(!head(root).includes("chatTitleSave"), "the field moved to another chat");
+    assert.equal(waiting("/api/chat/rename").length, 0);
+  },
+
+  async search_shows_titles_at_once_and_messages_later() {
+    const root = await open(BOTH, [HERMES]);
+    await need(threadReq(), "c1 thread").answer(thread([]));
+    const list = () => root.querySelector("#chatList").innerHTML;
+    const type = (value) => root.querySelector("#chatSearch").fire("input", { target: { value } });
+    type("chat C2");
+    assert.ok(list().includes("Chat c2") && !list().includes("Chat c1"), `list: ${list()}`);
+    type("fan & co");
+    assert.ok(list().includes("Searching"), `list: ${list()}`);
+    await runTimers();
+    const old = need(waiting("/api/chat/search?q=fan%20%26%20co")[0], "search");
+    type("fan");
+    await runTimers();
+    const fresh = need(waiting("/api/chat/search").find((r) => r.url.endsWith("q=fan")), "second search");
+    await fresh.answer({ found: [{ id: "c1", snippet: "the <fan>" }] });
+    assert.ok(list().includes("the &lt;fan&gt;"), `list: ${list()}`);
+    await old.answer({ found: [] });
+    assert.ok(list().includes("the &lt;fan&gt;"), "a late answer replaced the newer one");
+    type("");
+    assert.ok(list().includes("Chat c1") && list().includes("Chat c2"), `list: ${list()}`);
+  },
+
+  async search_on_an_older_machine_uses_titles() {
+    const root = await open(BOTH, [HERMES]);
+    root.querySelector("#chatSearch").fire("input", { target: { value: "zzz" } });
+    await runTimers();
+    await need(waiting("/api/chat/search")[0], "search").answer({ error: "not found" }, 404);
+    assert.ok(root.querySelector("#chatList").innerHTML.includes("No chat matches"));
+  },
+
   async the_message_box_has_a_name() {
     const root = await open([C1], [HERMES]);
     assert.ok(root.innerHTML.includes('aria-label="Message"'), `root: ${root.innerHTML}`);

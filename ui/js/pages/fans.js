@@ -93,9 +93,12 @@ function render() {
 
 async function refresh() {
   if (!root) return;
-  try { data = await api("/api/fans"); }
-  catch (e) { if (root) setHTML($("#fanMain", root), `<div class="empty">${esc(e.message)}</div>`); return; }
-  if (!root) return;  // the page was left while this loaded
+  const el = root;
+  let answer;
+  try { answer = await api("/api/fans"); }
+  catch (e) { if (root === el) setHTML($("#fanMain", root), `<div class="empty">${esc(e.message)}</div>`); return; }
+  if (root !== el) return;  // the page was left or shows another machine now
+  data = answer;
   if (data.available) {
     const cpu = (data.groups.find((g) => g.name === "CPU") || {}).max;
     const rpms = data.fans.map((f) => f.rpm).filter((v) => v != null);

@@ -2,6 +2,7 @@
 import contextlib
 import json
 import os
+import re
 import secrets
 import sqlite3
 import threading
@@ -18,6 +19,10 @@ PROMPT_MAX = 20000
 EVENT_MAX = 20000
 EVENT_CUT_NOTICE = "\n... [event cut at 20,000 characters]"
 MAX_EVENTS_PAGE = 500
+TITLE_MAX = 100
+SEARCH_MAX = 200     # characters in a search
+SEARCH_RESULTS = 50  # chats in its answer
+SNIPPET_AROUND = 40  # characters shown on each side of what was found
 
 SCHEMA_VERSION = 1  # PRAGMA user_version; 0 is a database from before turns had a rev
 BUSY_SECONDS = 5.0
@@ -220,6 +225,82 @@ def get_chat(chat_id, db_path=None):
     with connect(db_path) as conn:
         row = conn.execute("SELECT * FROM chats WHERE id = ?", (chat_id,)).fetchone()
     return _chat_dict(row)
+
+
+def rename_chat(chat_id, title, db_path=None):
+    """Give a chat another title. It keeps its place in the list, which is sorted by the last message."""
+    title = " ".join(title.split()) if isinstance(title, str) else ""
+    if not title or len(title) > TITLE_MAX:
+        raise ValueError("title must be 1 to %d characters" % TITLE_MAX)
+    with connect(db_path) as conn, _tx(conn):
+        if conn.execute("UPDATE chats SET title = ? WHERE id = ? AND state = 'open'", (title, chat_id)).rowcount == 0:
+            raise LookupError("no such chat")
+    return title
+
+
+def _holds(text, needle):
+    """SQLite's own LIKE only ignores the case of A to Z, so É would not find é."""
+    return int(needle in (text or "").casefold())
+
+
+def _snippet(text, needle):
+    """One line around the first match, or "" when `text` doesn't hold it."""
+    m = re.search(re.escape(needle), text or "", re.IGNORECASE)
+    if m is None:  # casefold() can match what the line above can't, such as ß for ss
+        return " ".join((text or "").split())[:2 * SNIPPET_AROUND] if _holds(text, needle.casefold()) else ""
+    start, end = max(0, m.start() - SNIPPET_AROUND), m.end() + SNIPPET_AROUND
+    return ("…" if start else "") + " ".join(text[start:end].split()) + ("…" if end < len(text) else "")
+
+
+def search_chats(query, db_path=None):
+    """Open chats with `query` in their title, a message or an answer, newest first: [{id, snippet}].
+    The snippet comes from the newest message or answer that holds it, "" when only the title does."""
+    query = query.strip() if isinstance(query, str) else ""
+    if not query or len(query) > SEARCH_MAX:
+        raise ValueError("search for 1 to %d characters" % SEARCH_MAX)
+    needle = query.casefold()
+    found = []
+    with connect(db_path) as conn:
+        conn.create_function("holds", 2, _holds)
+        for chat in conn.execute(
+            "SELECT id, title FROM chats WHERE state = 'open' ORDER BY updated DESC, rowid DESC"
+        ).fetchall():
+            turn = conn.execute(
+                "SELECT prompt, answer FROM turns WHERE chat_id = ? AND (holds(prompt, ?) OR holds(answer, ?)) "
+                "ORDER BY created DESC, rowid DESC LIMIT 1", (chat["id"], needle, needle),
+            ).fetchone()
+            if turn is None and not _holds(chat["title"], needle):
+                continue
+            snippet = (_snippet(turn["prompt"], query) or _snippet(turn["answer"], query)) if turn else ""
+            found.append({"id": chat["id"], "snippet": snippet})
+            if len(found) == SEARCH_RESULTS:
+                break
+    return found
+
+
+def attention(db_path=None):
+    """What the window needs to tell you about chats while you look elsewhere: every turn that is
+    active and the last ones that ended. [{id, chat_id, title, status}]"""
+    columns = "SELECT t.id, t.chat_id, c.title, t.status FROM turns t JOIN chats c ON c.id = t.chat_id "
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            columns + "WHERE t.status IN ('queued', 'running', 'waiting_approval') ORDER BY t.created, t.rowid"
+        ).fetchall() + conn.execute(
+            columns + "WHERE t.finished IS NOT NULL ORDER BY t.finished DESC LIMIT 10"
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def export_turns(since=0.0, db_path=None):
+    """Every turn of the open chats made at or after `since` (a timestamp), oldest first, for a record
+    outside Brumesse. No path of this machine is in it."""
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT t.id AS turn, t.chat_id AS chat, c.title, c.agent, c.repo, c.mode, t.status, t.prompt, "
+            "t.answer, t.error, t.created, t.finished FROM turns t JOIN chats c ON c.id = t.chat_id "
+            "WHERE c.state = 'open' AND t.created >= ? ORDER BY t.created, t.rowid", (since,)
+        ).fetchall()
+    return [dict(r) for r in rows]
 
 
 def list_chats(include_discarded=False, db_path=None):

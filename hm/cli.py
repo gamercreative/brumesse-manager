@@ -218,6 +218,28 @@ def _chat_send(args):
     return 0
 
 
+def _chat_export(args):
+    import json
+    import time
+    since = 0.0
+    if len(args) == 2 and args[0] == "--since":
+        try:
+            since = time.mktime(time.strptime(args[1], "%Y-%m-%d"))  # midnight here, not in UTC
+        except (ValueError, OverflowError):
+            print("--since needs a date such as 2026-12-22", file=sys.stderr)
+            return 2
+    elif args:
+        print("Usage: manager.py chat export [--since YYYY-MM-DD]", file=sys.stderr)
+        return 2
+
+    def iso(t):
+        return time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(t)) if t else None
+    for turn in chat_store.export_turns(since):
+        turn.update(created=iso(turn["created"]), finished=iso(turn["finished"]))
+        print(json.dumps(turn))
+    return 0
+
+
 def chat_cmd(argv):
     import json
     args = argv[1:]
@@ -279,6 +301,8 @@ def chat_cmd(argv):
         return 0
     if sub == "send":
         return _chat_send(args[1:])
+    if sub == "export":
+        return _chat_export(args[1:])
     if sub == "show" and len(args) == 2:
         chat = chat_store.get_chat(args[1])
         if chat is None:
@@ -299,7 +323,8 @@ def chat_cmd(argv):
             for ev in events:
                 print("  #%d [%s] %s" % (ev["seq"], ev["kind"], ev["text"]))
         return 0
-    print("Usage: manager.py chat [on|off | remote on|off | repo add|remove ... | list [--json] | send ... | show ID]",
+    print("Usage: manager.py chat [on|off | remote on|off | repo add|remove ... | list [--json] | send ... | show ID |"
+          " export [--since DATE]]",
           file=sys.stderr)
     return 2
 

@@ -107,6 +107,8 @@ class ChatHTTPTest(unittest.TestCase):
             ("POST", "/api/chat/stop", {"turn": "t1"}),
             ("POST", "/api/chat/approve", {"turn": "t1", "request_id": "r1", "choice": "once"}),
             ("GET", "/api/chat/diff?id=abc", None),
+            ("GET", "/api/chat/search?q=abc", None),
+            ("POST", "/api/chat/rename", {"id": "abc", "title": "t"}),
             ("POST", "/api/chat/pr", {"id": "abc"}),
             ("POST", "/api/chat/discard", {"id": "abc"}),
         ]
@@ -216,6 +218,47 @@ class ChatHTTPTest(unittest.TestCase):
             self.assertEqual(c_stop, 200)
             c_disc2, _ = self.via_link("POST", "/api/chat/discard", {"id": cid})
             self.assertEqual(c_disc2, 200)
+
+    def test_rename_and_search_through_a_link(self):
+        with temp_config(self._cfg()):
+            cid = chat_store.create_chat("hermes", None, "")["id"]
+            chat_store.add_turn(cid, "where is the needle", "k-search")
+            self.assertEqual(self.via_link("POST", "/api/chat/rename", {"id": cid, "title": "  Hay \n stack "}),
+                             (200, json.dumps({"title": "Hay stack"})))
+            code, raw = self.via_link("GET", "/api/chat/search?q=NEEDLE")
+            self.assertEqual((code, json.loads(raw)), (200, {"found": [{"id": cid, "snippet": "where is the needle"}]}))
+            for method, path, body, want in (
+                ("POST", "/api/chat/rename", {"id": "nope", "title": "x"}, 404),
+                ("POST", "/api/chat/rename", {"id": cid, "title": "  "}, 400),
+                ("POST", "/api/chat/rename", {"id": cid, "title": ["x"]}, 400),
+                ("POST", "/api/chat/rename", {"title": "x"}, 400),
+                ("GET", "/api/chat/search", None, 400),
+                ("GET", "/api/chat/search?q=" + "x" * 201, None, 400),
+            ):
+                self.assertEqual(self.via_link(method, path, body)[0], want, (path, body))
+
+    def test_cli_chat_export(self):
+        with temp_config(self._cfg()):
+            cid = chat_store.create_chat("hermes", None, "")["id"]
+            old, new = [chat_store.add_turn(cid, text, text)["id"] for text in ("old", "new")]
+            with chat_store.connect() as conn:
+                conn.execute("UPDATE turns SET created = created - 10 * 86400 WHERE id = ?", (old,))
+                conn.execute("UPDATE chats SET worktree = ? WHERE id = ?", (SECRET_REPO_PATH, cid))
+
+            def export(*args):
+                out, err = io.StringIO(), io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    code = cli.main(["chat", "export"] + list(args))
+                self.assertNotIn(SECRET_REPO_PATH, out.getvalue())
+                return code, [json.loads(line)["turn"] for line in out.getvalue().splitlines()]
+
+            self.assertEqual(export(), (0, [old, new]))
+            self.assertEqual(export("--since", time.strftime("%Y-%m-%d")), (0, [new]))
+            self.assertEqual(export("--since", "yesterday"), (2, []))
+            self.assertEqual(export("--since"), (2, []))
+            chat_store.stop_turn(old), chat_store.stop_turn(new)
+            chat_store.discard_chat(cid)
+            self.assertEqual(export(), (0, []))
 
     def test_thread_since_sends_only_what_changed(self):
         with temp_config(self._cfg()), mock.patch.object(chat_worker, "wake_worker"):

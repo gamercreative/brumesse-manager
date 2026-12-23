@@ -118,6 +118,10 @@ card, button, CLI command and remote capability all disappear together.
   whitelisted `OLLAMA_*` values into Ollama's drop-in, and a sudoers rule that allows exactly
   that helper and `systemctl start|stop|restart ollama`. No password is ever stored.
 - **Linked machines send data, never HTML or JavaScript.**
+- **Window to Mac app**: one message handler, `brumesse`, takes `{badge, notes: [{title, text}]}` from the
+  main frame on 127.0.0.1 and shows a count and notifications as plain text. It can't do anything else.
+- `chat_turns` (id, chat, title and status of recent turns) is in the status payload only under the same
+  switches as the chat routes: `chat_enabled`, and `chat_remote` for a linked machine.
 
 ## Where I disagree with the plan, and other decisions
 
