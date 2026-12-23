@@ -97,8 +97,7 @@ async function refresh() {
 }
 
 async function saveRunner(enabled, port, bind) {
-  const st = await api("/api/status", undefined, { local: true });
-  await api("/api/settings", { settings: Object.assign({}, st.settings, { runner_enabled: enabled, runner_port: Number(port) || 8766, runner_bind: bind }) }, { local: true });
+  await api("/api/settings", { settings: { runner_enabled: enabled, runner_port: Number(port) || 8766, runner_bind: bind } }, { local: true });
   emit("refresh");
   refresh();
 }

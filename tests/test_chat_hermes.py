@@ -53,6 +53,7 @@ class _MockHermesState(object):
         self.ignore_stop = False
         self.run_answer = None
         self.stop_delay = 0.0
+        self.after_settled = None  # an Event: the stream waits for it once an approval is settled
 
 
 class _ReuseHTTPServer(http.server.ThreadingHTTPServer):
@@ -180,6 +181,8 @@ def _make_handler(state):
                             self._write_sse_chunk("data: " + json.dumps(ev) + "\n\n")
                         else:
                             self._write_sse_chunk(block + "\n\n")
+                        if state.after_settled and '"approval.settled"' in block:
+                            state.after_settled.wait(timeout=5.0)
                         time.sleep(0.01)
                     return
 
@@ -421,6 +424,56 @@ class HermesAgentTest(unittest.TestCase):
             lambda tr: tr if tr["status"] == "done" else None
         )(chat_store.get_turn(turn["id"], db_path=self.db)))
         self.assertIsNone(done["approval"])
+
+    def _waiting_turn(self):
+        chat = chat_store.create_chat("hermes", None, "edit", db_path=self.db)
+        turn = chat_store.add_turn(chat["id"], "Delete", "idem-" + chat["id"], db_path=self.db)
+        chat_store.claim_next_turn(db_path=self.db)
+        chat_store.set_turn_run(turn["id"], "run_1", db_path=self.db)
+        chat_store.set_turn_approval(turn["id"], {"request_id": "first", "execution_generation": 1}, db_path=self.db)
+        return chat_store.get_turn(turn["id"], db_path=self.db)
+
+    def test_a_run_that_waits_for_two_answers_shows_the_second_after_the_first(self):
+        waiting = _load_json_fixture("hermes_run_waiting_approval.json")
+        first = waiting["pending_controls"][0]
+        waiting["pending_controls"].append(dict(first, prompt_id="second", command="rm -r /tmp/other"))
+        self.state.mode = "approval"
+        self.state.run_answer = (200, waiting)  # still lists the first one right after it is settled
+        self.state.after_settled = threading.Event()
+        self.addCleanup(self.state.after_settled.set)
+        agent, w = self._start_worker()
+        chat = chat_store.create_chat("hermes", None, "edit", db_path=self.db)
+        tid = chat_store.add_turn(chat["id"], "Delete two", "idem-two", db_path=self.db)["id"]
+        w.wake()
+
+        def shown(request_id):
+            turn = chat_store.get_turn(tid, db_path=self.db)
+            return turn if (turn["approval"] or {}).get("request_id") == request_id else None
+
+        agent.approve(_wait_until(lambda: shown(first["prompt_id"])), first["prompt_id"], "once")
+        second = _wait_until(lambda: shown("second"))
+        self.assertEqual((second["status"], second["approval"]["command"]), ("waiting_approval", "rm -r /tmp/other"))
+        self.state.after_settled.set()
+        done = _wait_until(lambda: (
+            lambda tr: tr if tr["status"] == "done" else None
+        )(chat_store.get_turn(tid, db_path=self.db)))
+        self.assertIsNone(done["approval"])
+
+    def test_an_answer_doesnt_clear_the_request_that_came_after_it(self):
+        old = self._waiting_turn()
+        chat_store.set_turn_approval(old["id"], {"request_id": "next", "execution_generation": 1}, db_path=self.db)
+        chat_agents.HermesAgent(db_path=self.db).approve(old, "first", "once")
+        now = chat_store.get_turn(old["id"], db_path=self.db)
+        self.assertEqual((now["status"], now["approval"]["request_id"]), ("waiting_approval", "next"))
+
+    def test_a_refused_answer_keeps_the_request_when_the_run_cant_be_read(self):
+        old = self._waiting_turn()
+        self.state.stale_clears = True  # the gateway answers 409
+        self.state.run_answer = (503, {"error": "busy"})
+        with self.assertRaises(RuntimeError):
+            chat_agents.HermesAgent(db_path=self.db).approve(old, "first", "once")
+        now = chat_store.get_turn(old["id"], db_path=self.db)
+        self.assertEqual((now["status"], now["approval"]["request_id"]), ("waiting_approval", "first"))
 
     def test_stale_approval_409_refreshes_from_run(self):
         self.state.mode = "approval"

@@ -263,7 +263,8 @@ class HermesAgent(Agent):
         if run_id and key:
             self._send_stop(base_url, key, run_id, timeout=self.recover_timeout)
 
-    def _sync_approval_from_run(self, ctx, base_url, key, run_id, fallback_ev=None):
+    def _sync_approval_from_run(self, ctx, base_url, key, run_id, fallback_ev=None, answered=None):
+        """Show what the run waits for now. `answered`: the id of a request the gateway may still list."""
         run_data = None
         try:
             status, data, _ = self._request_json(base_url, key, "GET", "/v1/runs/%s" % run_id)
@@ -271,6 +272,10 @@ class HermesAgent(Agent):
                 run_data = data
         except _GATEWAY_ERRORS:
             pass
+        if answered and run_data:
+            run_data = dict(run_data, pending_controls=[
+                c for c in run_data.get("pending_controls") or []
+                if isinstance(c, dict) and c.get("prompt_id") != answered])
         rec = _build_approval_record(run_data, fallback_ev=fallback_ev)
         if rec is not None:
             ctx.set_approval(rec)
@@ -343,7 +348,10 @@ class HermesAgent(Agent):
             self._sync_approval_from_run(ctx, base_url, key, run_id, fallback_ev=ev)
             return None
         if ev_type == "approval.settled":
-            ctx.set_approval(None)
+            answered = ev.get("prompt_id")
+            if ctx.set_approval(None, answered=answered) and answered:
+                # A run can wait for several answers at once, and only one is shown at a time.
+                self._sync_approval_from_run(ctx, base_url, key, run_id, answered=answered)
             return None
         if ev_type == "run.completed":
             self._flush_deltas(ctx, state)
@@ -587,17 +595,17 @@ class HermesAgent(Agent):
         except _GATEWAY_ERRORS:
             raise RuntimeError("Could not reach Hermes API server to submit approval.")
         if status in (200, 202, 204):
-            chat_store.set_turn_approval(turn["id"], None, db_path=self.db_path)
+            chat_store.set_turn_approval(turn["id"], None, db_path=self.db_path, answered=saved_req_id)
             return data if isinstance(data, dict) else {"status": "resolved", "request_id": saved_req_id}
         if status == 409:
-            refreshed = None
             try:
                 r_status, r_data, _ = self._request_json(base_url, key, "GET", "/v1/runs/%s" % run_id)
-                if r_status == 200 and isinstance(r_data, dict):
-                    refreshed = _build_approval_record(r_data)
             except _GATEWAY_ERRORS:
-                pass
-            chat_store.set_turn_approval(turn["id"], refreshed, db_path=self.db_path)
+                r_status, r_data = None, None
+            if r_status != 200 or not isinstance(r_data, dict):  # it may still wait: keep the question
+                raise RuntimeError("Hermes didn't take the answer, and what it waits for now can't be read. Try again.")
+            chat_store.set_turn_approval(turn["id"], _build_approval_record(r_data), db_path=self.db_path,
+                                         answered=saved_req_id)
             raise RuntimeError("Approval prompt is out of date; refreshed current run state.")
         raise RuntimeError(_safe_error_detail(data, raw, "Hermes API rejected approval (HTTP %d)." % status))
 

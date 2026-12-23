@@ -398,6 +398,9 @@ class ChatHTTPTest(unittest.TestCase):
                                      (400, "The request body must be a JSON object."), (path, body))
             code, _ = self.local_req("POST", "/api/settings", {"settings": [1]})
             self.assertEqual(code, 400)
+            for port in (0, 65536, "8766", None, True):  # a bad one, once saved, breaks the Devices page
+                code, _ = self.local_req("POST", "/api/settings", {"settings": {"runner_port": port}})
+                self.assertEqual((code, config.settings()["runner_port"]), (400, 8766), port)
             self.assertEqual(self.local_req_raw("POST", "/api/form", b"[" * 100000)[0], 400)
             self.assertEqual(self.local_req("GET", "/api/logs?name=llama&lines=abc")[0], 400)
             self.assertEqual(self.local_req("GET", "/api/logs?name=llama&lines=-5")[0], 200)

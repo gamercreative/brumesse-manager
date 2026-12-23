@@ -52,6 +52,12 @@ def status(remote_view=False):
     return out
 
 
+def _without_folders(s):
+    """The settings for a linked machine: the names of the chat repos, not where they are."""
+    return dict(s, chat_repos={name: {"base": (repo or {}).get("base") or "main"}
+                               for name, repo in (s.get("chat_repos") or {}).items()})
+
+
 def _status(remote_view=False):
     s = settings()
     version = ollama.version(s)
@@ -77,7 +83,7 @@ def _status(remote_view=False):
         "features": sorted(P.features),
         "remote": remote_view,
         "caps": registry.caps(remote_view),
-        "settings": s,
+        "settings": _without_folders(s) if remote_view else s,
         "cards": cards,
         "loaded": loaded,
         "memory": mem,

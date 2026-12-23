@@ -283,7 +283,7 @@ def start_runner(handler_cls, host, port, bind=None):
         with _changing():
             identity = secure.identity(paths.LINK_IDENTITY)
         srv = secure.RunnerServer((host, int(port)), handler_cls, identity)
-    except (OSError, RuntimeError) as e:  # never plain HTTP instead
+    except (OSError, RuntimeError, OverflowError) as e:  # never plain HTTP instead; OverflowError: no such port
         error = "can't listen on %s:%s: %s" % (host, port, e)
         if error != _RUNNER["error"]:
             _say("runner " + error)

@@ -89,10 +89,14 @@ def _qwen_load():
 def _qwen_save(data):
     if os.path.exists(paths.QWEN_SETTINGS):
         backup = "%s.bak-hm-%s" % (paths.QWEN_SETTINGS, time.strftime("%Y%m%d-%H%M%S"))
-        with open(paths.QWEN_SETTINGS) as src, open(backup, "w") as dst:
+        with open(paths.QWEN_SETTINGS) as src, \
+                open(os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as dst:
             dst.write(src.read())
-        for old in sorted(glob.glob(paths.QWEN_SETTINGS + ".bak-hm-*"))[:-5]:
+        backups = sorted(glob.glob(paths.QWEN_SETTINGS + ".bak-hm-*"))
+        for old in backups[:-5]:
             os.remove(old)
+        for kept in backups[-5:]:
+            os.chmod(kept, 0o600)  # they hold API keys, and up to 2.7 everyone on the machine could read them
     write_json(paths.QWEN_SETTINGS, data, private=True)
 
 

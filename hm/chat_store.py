@@ -545,9 +545,12 @@ def _same_request(a, b):
     return all(a.get(k) == b.get(k) for k in ("request_id", "execution_generation"))
 
 
-def set_turn_approval(turn_id, approval, db_path=None):
+def set_turn_approval(turn_id, approval, db_path=None, answered=None):
     """Save what an agent asks for, or None once it is answered. `expires` is added here, so that a
-    request that is read again keeps its time and a new one gets the full wait."""
+    request that is read again keeps its time and a new one gets the full wait.
+
+    `answered`: clear only the request with this id. The agent may have asked for the next thing
+    already, and that one must stay visible. Returns whether the turn waits for nothing now."""
     now = time.time()
     with connect(db_path) as conn, _tx(conn):
         row = conn.execute("SELECT chat_id, status, approval FROM turns WHERE id = ?", (turn_id,)).fetchone()
@@ -563,12 +566,16 @@ def set_turn_approval(turn_id, approval, db_path=None):
                 (json.dumps(approval), new_status, turn_id),
             )
         else:
+            old = _turn_dict(row)["approval"]
+            if answered is not None and old and old.get("request_id") != answered:
+                return False
             new_status = "running" if row["status"] == "waiting_approval" else row["status"]
             conn.execute(
                 "UPDATE turns SET approval = NULL, status = ?, rev = %s WHERE id = ?" % _NEXT_REV,
                 (new_status, turn_id),
             )
         conn.execute("UPDATE chats SET updated = ? WHERE id = ?", (now, row["chat_id"]))
+    return approval is None
 
 
 def expired_approvals(now=None, db_path=None):
