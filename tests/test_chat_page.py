@@ -38,6 +38,9 @@ class ChatPageTest(NodePageTest):
     def test_mode_picker_with_modes(self):
         self.scenario("mode_picker_with_modes")
 
+    def test_a_request_says_when_it_is_denied(self):
+        self.scenario("a_request_says_when_it_is_denied")
+
     def test_mode_pill(self):
         self.scenario("mode_pill")
 

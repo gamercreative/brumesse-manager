@@ -442,6 +442,12 @@ function syncApproval(tv, turn) {
   denyBtn.dataset.choice = "deny";
 
   btns.append(allowBtn, denyBtn);
+  if (approval.expires) {
+    const until = document.createElement("span");
+    until.className = "hint";
+    until.textContent = `Denied automatically at ${new Date(approval.expires * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+    btns.append(until);
+  }
   tv.approvalEl.appendChild(btns);
 }
 

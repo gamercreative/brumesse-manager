@@ -75,6 +75,7 @@ class Worker(object):
         self._lock_fd = None
         self._thread = None
         self._said_locked = False
+        self._said_undenied = None
 
     def start(self):
         """Run the queue. True if this worker does: one that was asked to stop but is still busy
@@ -150,6 +151,25 @@ class Worker(object):
                 print("Brumesse: couldn't clean up after turn %s: %s" % (turn["id"], e), file=sys.stderr, flush=True)
         for chat_id, why in chat_git.clean_up(self.settings_fn(), db_path=self.db_path):
             print("Brumesse: couldn't remove everything of chat %s: %s" % (chat_id, why), file=sys.stderr, flush=True)
+
+    def deny_unanswered(self, now=None):
+        """Deny every request that nobody answered in time, like the Deny button. The turn's own
+        thread is busy waiting for that answer, so another one calls this."""
+        if self._thread is None:  # another process runs the queue, and does this too
+            return
+        for turn in chat_store.expired_approvals(now, db_path=self.db_path):
+            request = turn["approval"].get("request_id")
+            try:
+                chat = chat_store.get_chat(turn["chat_id"], db_path=self.db_path)
+                self._get_agent(chat["agent"]).approve(turn, request, "deny")
+            except Exception as e:  # still waiting, so nothing runs; the next look tries again
+                if self._said_undenied != (turn["id"], request):
+                    print("Brumesse: couldn't deny the unanswered request of turn %s yet: %s" % (turn["id"], e),
+                          file=sys.stderr, flush=True)
+                self._said_undenied = (turn["id"], request)
+                continue
+            chat_store.add_event(turn["chat_id"], turn["id"], "warning", "Denied automatically: nobody answered within "
+                                 "%d minutes." % (chat_store.APPROVAL_WAIT // 60), db_path=self.db_path)
 
     def wake(self):
         self._wake.set()
@@ -231,3 +251,8 @@ def stop_worker(timeout=5.0):
 def wake_worker():
     if _WORKER is not None:
         _WORKER.wake()
+
+
+def deny_unanswered():
+    if _WORKER is not None:
+        _WORKER.deny_unanswered()

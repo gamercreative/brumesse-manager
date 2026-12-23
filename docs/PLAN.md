@@ -344,6 +344,8 @@ and stop.
 - 2026-12-22, step 2.6: built and tested on Linux without a real model, Ollama, Hermes or Mac sensors. Found on the
   way and fixed: one failed restart ended the watchdog without a word, and a force-killed llama-server could still
   hold its port when the new one started.
+- 2026-12-23: akram chose Apache-2.0, and that an unanswered approval is denied after 60 minutes. The rule is built:
+  `expired_approvals` in `chat_store`, `deny_unanswered` in `chat_worker`, tests in `test_chat_worker` and `test_chat_hermes`.
 - 2026-12-22, step 2.1: built, on a stand-in for `qwen` that replays the captured output and on throwaway repos. Every
   "must pass" has a test in `test_chat_git` or `test_chat_qwen`. Not in the contract, added on the way: a turn is refused
   outside Full mode when the chat changed Qwen Code's own settings, because those can start programs; what a check leaves

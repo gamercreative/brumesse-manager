@@ -204,6 +204,15 @@ const scenarios = {
     assert.ok(stream(root).includes("Lost contact with Hermes."), `stream: ${stream(root)}`);
   },
 
+  async a_request_says_when_it_is_denied() {
+    const root = await open([C1], [HERMES]);
+    const expires = new Date(2026, 0, 5, 14, 7).getTime() / 1000;
+    await need(threadReq(), "c1 thread").answer(thread([
+      turn("t1", "one", 1, { status: "waiting_approval", approval: { request_id: "r1", command: "ls", expires } }),
+    ]));
+    assert.match(stream(root), /Denied automatically at (14:07|02:07)/);
+  },
+
   async a_failed_send_stays_with_its_chat() {
     const root = await open(BOTH, [HERMES]);
     await need(threadReq("c1"), "c1 thread").answer(thread([]));

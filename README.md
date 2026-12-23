@@ -153,7 +153,7 @@ default:
 The Hermes gateway needs its API server: put an `API_SERVER_KEY` of at least 16 characters in
 `~/.hermes/.env` and restart the gateway. Every message goes into one queue and runs one at a time,
 because everything shares one model. When Hermes wants approval for a command, the page shows it
-with **Allow once** and **Deny**. `chat off` lets a running message finish and starts no new one.
+with **Allow once** and **Deny**. A request nobody answers within 60 minutes is denied. `chat off` lets a running message finish and starts no new one.
 
 **Qwen Code** works on your Git repos. Tell Brumesse which ones, on the machine that has them:
 

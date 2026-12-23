@@ -403,6 +403,25 @@ class HermesAgentTest(unittest.TestCase):
         expected = _load_json_fixture("hermes_run_approval_done.json")["output"]
         self._run_approval_choice("deny", expected)
 
+    def test_an_unanswered_approval_is_denied_at_the_gateway(self):
+        self.state.mode = "approval"
+        self.state.approval_choice = None
+        self.state.approval_event.clear()
+        self.state.approvals.clear()
+        _, w = self._start_worker()
+        chat = chat_store.create_chat("hermes", None, "edit", db_path=self.db)
+        turn = chat_store.add_turn(chat["id"], "Delete empty dir", "idem-late", db_path=self.db)
+        w.wake()
+        waiting = _wait_until(lambda: (
+            lambda tr: tr if tr["status"] == "waiting_approval" else None
+        )(chat_store.get_turn(turn["id"], db_path=self.db)))
+        w.deny_unanswered(now=waiting["approval"]["expires"])
+        self.assertEqual([a["choice"] for a in self.state.approvals], ["deny"])
+        done = _wait_until(lambda: (
+            lambda tr: tr if tr["status"] == "done" else None
+        )(chat_store.get_turn(turn["id"], db_path=self.db)))
+        self.assertIsNone(done["approval"])
+
     def test_stale_approval_409_refreshes_from_run(self):
         self.state.mode = "approval"
         self.state.stale_once = True
