@@ -42,6 +42,9 @@ cat > "$UNIT" <<EOF
 Description=Brumesse (local model manager)
 After=network-online.target
 Wants=network-online.target
+# After a crash: 3 restarts in half an hour, then stop trying. A clean stop stays a stop.
+StartLimitIntervalSec=1800
+StartLimitBurst=4
 
 [Service]
 WorkingDirectory=$REPO
@@ -55,6 +58,7 @@ WantedBy=default.target
 EOF
 systemctl --user daemon-reload
 systemctl --user enable brumesse.service >/dev/null
+systemctl --user reset-failed brumesse.service 2>/dev/null || true  # your own start always counts as the first
 systemctl --user restart brumesse.service
 say "Installed and started brumesse.service (user unit: $UNIT)."
 

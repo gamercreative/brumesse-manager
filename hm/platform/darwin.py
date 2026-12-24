@@ -22,6 +22,7 @@ OLD_LOGIN_LABEL = "local.hermes.manager"
 RE_OLLAMA_APP_ANY = r"^[^ ]*/Ollama\.app/Contents/"
 RE_OLLAMA_MAIN = r"^[^ ]*/Ollama\.app/Contents/MacOS/Ollama( |$)"
 RE_OLLAMA_APP_SERVER = r"^[^ ]*/Ollama\.app/Contents/Resources/ollama serve( |$)"
+RE_BRUMESSE_APP = r"^[^ ]*/Brumesse\.app/Contents/MacOS/Brumesse( |$)"
 RE_HERMES_DESKTOP = r"^[^ ]*/Hermes\.app/Contents/MacOS/Hermes( |$)"
 
 LOGIN_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
@@ -294,6 +295,15 @@ class Darwin(Platform):
                 run(["launchctl", "bootout", "gui/%d/%s" % (os.getuid(), LOGIN_LABEL)], timeout=10)
                 os.remove(plist)
             log("Brumesse won't start at login any more.")
+
+    def app_pid(self):
+        return _pid(RE_BRUMESSE_APP)
+
+    def open_app(self):
+        """As at login: in the menu bar, without a window in front of your work."""
+        code, out = run(["open", "-g", "-j", "-a", self.paths["app"], "--args", "--hidden"], timeout=20)
+        if code != 0:
+            raise RuntimeError(out or "open failed")
 
     def open_url(self, url):
         subprocess.Popen(["open", url])

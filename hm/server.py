@@ -19,7 +19,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # Importing these registers their cards, actions, pages and panels.
-from . import (agents, bench, chat_agents, chat_git, chat_store, chat_worker, clients, fans, health, hermes, lifecycle,  # noqa: F401
+from . import (agents, bench, chat_agents, chat_git, chat_store, chat_worker, clients, comeback, fans, health, hermes, lifecycle,  # noqa: F401
                library, llama, logbook_page, modules, ollama, overview, paths, registry, remote, settings_form, system)
 from . import VERSION
 from .config import machine_name, save_settings, settings, settings_lock
@@ -743,6 +743,13 @@ class _Base(BaseHTTPRequestHandler):
 
 
 class LocalHandler(_Base):
+    app_server = False  # started by Brumesse.app, which may stop it and must notice when it ends
+
+    def end_headers(self):
+        if self.app_server:  # so that an app opened after a crash knows the server it finds
+            self.send_header("X-Brumesse-Pid", str(os.getpid()))
+        super().end_headers()
+
     def _host_ok(self):
         if self.headers.get("Host") not in ALLOWED_HOSTS:  # blocks DNS rebinding
             self.send(403, {"error": "bad host"})
@@ -857,7 +864,8 @@ def _keep_denying_unanswered():
             print("Brumesse: looking for unanswered requests failed: %s" % e, file=sys.stderr, flush=True)
 
 
-def serve(port, open_browser=False, background=True):
+def serve(port, open_browser=False, background=True, app_pid=None, again=False):
+    """app_pid: the Brumesse.app that started this server. again: the server before it crashed."""
     ALLOWED_HOSTS.update({"127.0.0.1:%d" % port, "localhost:%d" % port})
     srv = ThreadingHTTPServer(("127.0.0.1", port), LocalHandler)
     url = "http://127.0.0.1:%d/" % port
@@ -867,8 +875,15 @@ def serve(port, open_browser=False, background=True):
     _sync_chat(s)
     threading.Thread(target=_keep_runner_in_sync, daemon=True).start()
     threading.Thread(target=_keep_denying_unanswered, daemon=True).start()
+    if again:
+        comeback.note_return()
     if background:
-        lifecycle.start_background()
+        # After a crash, no Start all: it would also start what you had stopped. The watchdog knows
+        # what was meant to run.
+        lifecycle.start_background(on_launch=not again)
+    if app_pid:
+        LocalHandler.app_server = True
+        comeback.watch_app(app_pid)
     if open_browser:
         P.open_url(url)
     try:
