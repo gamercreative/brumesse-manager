@@ -88,6 +88,11 @@ Models Ollama stores as MLX/safetensors can't: the Models page marks them.
   starts** (Ollama, the Ollama model, llama.cpp, the gateway, the desktop app). With one engine at
   a time on and both the Ollama model and llama.cpp ticked, llama.cpp wins.
 - **Watchdog**: see the next section.
+- **After a crash** Brumesse comes back by herself, also without Open at login. If her engine stops, the app starts it
+  again; if the app stops, the engine keeps working and opens it again in the menu bar. Models keep running, and Start
+  all isn't run again, so what you stopped stays stopped. After 3 restarts without 10 good minutes in between she stops
+  trying and tells you. To stop her, use **Quit Brumesse**: Force Quit looks like a crash, so she comes back. If both
+  stop at the same moment, or the Mac restarts, only Open at login brings her back.
 
 ## Health: watchdog, temperatures, alerts and rules
 

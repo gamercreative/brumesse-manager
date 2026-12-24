@@ -191,6 +191,17 @@ class Platform(object):
     def autostart(self, on, log=print):
         raise NotSupported("Starting Brumesse at login isn't set up on this machine.")
 
+    def came_back(self):
+        """Did the OS start this process because the one before it crashed?"""
+        return False
+
+    def app_pid(self):
+        """The window's own app, where there is one (macOS)."""
+        return None
+
+    def open_app(self):
+        raise NotSupported("There's no app on this machine.")
+
     def open_url(self, url):
         webbrowser.open(url)
 

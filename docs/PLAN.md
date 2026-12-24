@@ -373,3 +373,5 @@ and stop.
 - 2026-12-23, logbook (2.9): akram chose to build it before the joint test, with the model too. `hm/logbook.py` sorts the logs,
   `hm/reports.py` asks the model, tests in `test_logbook` (with real llama.cpp lines) and `test_reports` (with a stand-in
   model). Left: a real model on the real Macs, and the trial during the seven days.
+- 2026-12-24, back after a crash (2.10): `hm/comeback.py`, `app/main.swift` and the limit in `install-linux.sh`. Tests in
+  `test_comeback`; `tests/smoke/comeback.sh` crashes the real app and service in CI. Left: the same on the real Macs.

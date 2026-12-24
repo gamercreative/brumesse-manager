@@ -277,7 +277,12 @@ class Linux(Platform):
             raise RuntimeError("%s exited as soon as it started; see %s" % (unit, log_path))
         return pid
 
-    # ------------------------------------------------------------ start at boot
+    # ------------------------------------------------------------ start at boot, and after a crash
+
+    def came_back(self):
+        """systemd counts its own restarts, and starts from 0 when you start the unit yourself."""
+        v = _show(SELF_UNIT, True, "MainPID", "NRestarts")
+        return v.get("MainPID") == str(os.getpid()) and v.get("NRestarts", "0") != "0"
 
     def autostart_state(self):
         return self._autostart()

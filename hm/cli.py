@@ -483,7 +483,8 @@ def main(argv):
         return chat_cmd(argv)
     if cmd == "serve":
         port = int(argv[argv.index("--port") + 1]) if "--port" in argv else 8765
-        server.serve(port, "--open" in argv)
+        app = int(argv[argv.index("--app") + 1]) if "--app" in argv else None
+        server.serve(port, "--open" in argv, app_pid=app, again="--again" in argv or P.came_back())
         return 0
     if cmd == "ps":
         for u in processes.list_units():
