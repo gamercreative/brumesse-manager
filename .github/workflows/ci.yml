@@ -77,3 +77,21 @@ jobs:
           test -z "$(find "$T" -type f | tee /dev/stderr)"
       - name: The Swift shell type-checks
         run: swiftc -typecheck app/main.swift
+
+  # Crashes the installed app and service on purpose. Only here: it replaces the Brumesse of the machine it runs on.
+  comeback:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - name: A systemd session for this user
+        if: runner.os == 'Linux'
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+      - name: She comes back after a crash, not after a quit, and not forever
+        run: tests/smoke/comeback.sh

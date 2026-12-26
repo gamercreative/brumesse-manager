@@ -44,6 +44,8 @@ Imports point down only. A module may import anything in a lower layer, never a 
 | `processes()`, `command_of(pid)`, `listeners(port, pids)` | ps rows; TCP listeners `{pid, name, family, address}` (pid `None` when the OS won't say) |
 | `process_kinds` | extra command patterns (Ollama.app, Hermes.app) for the Processes panel |
 | `autostart(on)`, `autostart_state()` | open at login (LaunchAgent) or enable the systemd user service |
+| `came_back()` | was this process started by the OS because the one before it crashed (systemd) |
+| `app_pid()`, `open_app()` | the window's own app: its pid, and opening it in the menu bar (macOS) |
 | `open_url(url)` | open the window in a browser |
 | `gpu_limit_mb()`, `set_gpu_limit(mb)`, `awake_state()`, `set_awake(on)` | only when the feature is listed |
 | `default_runner_bind()`, `migrate(log)` | `0.0.0.0` on macOS, `tailscale` on Linux; one-time moves (old Hermes Manager name) |
@@ -319,6 +321,7 @@ hm/
   engines.py          one engine at a time
   lifecycle.py        Apply, Start all, Stop all, start at login
   watchdog.py supervise.py  what to keep running, and restarting it (supervise.py: what you asked for)
+  comeback.py         Brumesse herself after a crash: opens the Mac app again, and what a restarted server says
   health.py sensors.py  the Health page and its loop; temperatures of any machine
   health_store.py alerts.py rules.py  a week of readings (SQLite), alerts, "when this, do that"
   agents.py           the agents: their model, their jobs, and the alerts about them

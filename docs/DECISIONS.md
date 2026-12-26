@@ -88,3 +88,11 @@ Choices that had a real alternative, oldest first. Three lines each: what, why, 
 - What: off by default, on the local network only, when the model is idle. Its answer has a fixed form or is thrown away.
 - Why: log lines can hold text from anywhere, so a line must never be able to make something happen.
 - What else: let it act on what it finds. First it has to be right: 80% of at least 20 reports you marked.
+
+## The app and the server bring each other back (2.10, 2026-12-24)
+
+- What: on a Mac the app restarts a crashed server, and the server reopens a crashed app. Quit ends the server first.
+- Why: it works however Brumesse was opened, and an agent's job goes on while only the window is gone.
+- What else: `KeepAlive` in the login item. launchd then covers only a copy it started itself, not one you opened or
+  just built, and the login item's `open` ends at once, so it would have to run the app in another way.
+- After a crash Start all isn't run: the watchdog knows what was meant to run, and Start all would start more.

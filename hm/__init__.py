@@ -10,6 +10,7 @@ Modules, roughly in dependency order:
   ollama, llama, hermes                 one module per thing the manager runs
   engines                               rules between engines (one engine at a time)
   library                               GGUF files + Ollama models, tuned llama.cpp presets
+  comeback                              herself after a crash
   processes, lifecycle, clients, remote everything built on top of the engines
   logbook_store, logbook, reports,      the logs sorted into patterns, reports about them, and the
   logbook_page                          page for both
@@ -23,4 +24,4 @@ OS commands (launchctl, systemctl, sysctl, ...) belong in hm/platform/, never in
 an action or card that only some machines can do passes needs="<feature>".
 """
 
-VERSION = "2.9"
+VERSION = "2.10"

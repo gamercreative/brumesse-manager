@@ -18,6 +18,11 @@ appear for a Linux machine.
    - `sudo loginctl enable-linger $USER`, so Brumesse starts at boot without anyone logging in;
    - `sudo usermod -aG systemd-journal $USER`, so Brumesse can read Ollama's log.
 
+If Brumesse crashes, systemd starts her again, and what you had stopped stays stopped. After 3 restarts in half
+an hour it leaves her off; look at the journal, then `systemctl --user reset-failed brumesse` and
+`systemctl --user start brumesse`. A service installed before version 2.10 gets this limit when you run
+`./install-linux.sh` again.
+
 llama.cpp runs in its own transient user unit (`brumesse-llama`), so restarting Brumesse never
 stops the model. `systemctl --user status brumesse brumesse-llama` and
 `journalctl --user -u brumesse` show what they're doing. `./install-linux.sh --uninstall` removes

@@ -17,7 +17,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                          WKUIDelegate, UNUserNotificationCenterDelegate {
     var window: NSWindow!
     var web: WKWebView!
-    var server: Process?
+    var server: pid_t = 0        // the manager.py this app looks after; 0: none, or one you started in a terminal
+    var child: Process?          // the same one, when this app started it
+    var starting = false
+    var quitting = false
+    var restarts = 0
+    var lastRestart = Date.distantPast
+    var termSource: DispatchSourceSignal?
     var statusItem: NSStatusItem!
     var awakeItem: NSMenuItem!
 
@@ -26,16 +32,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         buildWindow()
         buildStatusItem()
         UNUserNotificationCenter.current().delegate = self  // set early, so a click that opens the app counts
-        startServerIfNeeded { [weak self] ok in
-            guard let self = self else { return }
-            if ok {
-                self.web.load(URLRequest(url: pageURL))
-            } else {
-                self.web.loadHTMLString(
-                    "<body style='font:14px -apple-system;padding:24px;color:#888'>Could not start manager.py. " +
-                    "See ~/Library/Logs/Brumesse.log</body>", baseURL: nil)
-            }
-        }
+        quitOnTerm()
+        startServer()
+        let look = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.checkServer() }
+        look.tolerance = 2
         if startHidden {
             NSApp.setActivationPolicy(.accessory)
         } else {
@@ -45,54 +45,113 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     // MARK: server
 
-    func serverResponds() -> Bool {
+    // If the server crashes, this app starts it again. If this app crashes, the server opens it again
+    // (hm/comeback.py). Quit ends the server first, so then nobody comes back.
+
+    /// Does a server answer, and which process is it? No pid: it isn't one an app started.
+    func askServer() -> (ok: Bool, pid: pid_t) {
         var req = URLRequest(url: baseURL)
         req.timeoutInterval = 0.5
         let sem = DispatchSemaphore(value: 0)
-        var ok = false
+        var answer: (ok: Bool, pid: pid_t) = (false, 0)
         URLSession.shared.dataTask(with: req) { _, resp, _ in
-            ok = (resp as? HTTPURLResponse)?.statusCode == 200
+            if let http = resp as? HTTPURLResponse, http.statusCode == 200 {
+                answer = (true, pid_t(http.value(forHTTPHeaderField: "X-Brumesse-Pid") ?? "") ?? 0)
+            }
             sem.signal()
         }.resume()
-        _ = sem.wait(timeout: .now() + 1)
-        return ok
+        guard sem.wait(timeout: .now() + 1) == .success else { return (false, 0) }
+        return answer
     }
 
-    func startServerIfNeeded(_ done: @escaping (Bool) -> Void) {
+    /// again: the server before this one crashed, so it mustn't run Start all.
+    func startServer(again: Bool = false) {
+        starting = true
         DispatchQueue.global().async {
-            if !self.serverResponds() {
-                let dir = Bundle.main.object(forInfoDictionaryKey: "BrumesseDir") as? String ?? ""
-                let logURL = FileManager.default.homeDirectoryForCurrentUser
-                    .appendingPathComponent("Library/Logs/Brumesse.log")
-                // Append across launches; start over once the log passes 5 MB.
-                let size = (try? FileManager.default.attributesOfItem(atPath: logURL.path))?[.size] as? Int
-                if size == nil || size! > 5_000_000 {
-                    FileManager.default.createFile(atPath: logURL.path, contents: nil)
+            var answer = self.askServer()
+            if !answer.ok {
+                // On the main thread, like Quit: there is never a server that Quit doesn't know about.
+                DispatchQueue.main.sync { if !self.quitting { self.launchServer(again: again) } }
+                for _ in 0..<60 {
+                    answer = self.askServer()
+                    if answer.ok || !DispatchQueue.main.sync(execute: { self.serverAlive() }) { break }
+                    Thread.sleep(forTimeInterval: 0.25)
                 }
-                let log = try? FileHandle(forWritingTo: logURL)
-                log?.seekToEndOfFile()
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-                p.arguments = ["\(dir)/manager.py", "serve", "--port", "\(port)"]
-                p.currentDirectoryURL = URL(fileURLWithPath: dir)
-                p.standardOutput = log
-                p.standardError = log
-                do { try p.run() } catch {
-                    DispatchQueue.main.async { done(false) }
-                    return
-                }
-                self.server = p
             }
-            for _ in 0..<60 {
-                if self.serverResponds() { DispatchQueue.main.async { done(true) }; return }
-                Thread.sleep(forTimeInterval: 0.25)
+            DispatchQueue.main.async {
+                self.starting = false
+                if answer.pid > 0 { self.server = answer.pid }
+                if answer.ok {
+                    self.web.load(URLRequest(url: pageURL))
+                } else if self.serverAlive() || self.server == 0 {
+                    self.say("Could not start manager.py. See ~/Library/Logs/Brumesse.log")
+                }  // else it crashed while starting: checkServer tries again
             }
-            DispatchQueue.main.async { done(false) }
         }
     }
 
+    func launchServer(again: Bool) {
+        server = 0
+        child = nil
+        let dir = Bundle.main.object(forInfoDictionaryKey: "BrumesseDir") as? String ?? ""
+        let logURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Brumesse.log")
+        // Append across launches; start over once the log passes 5 MB.
+        let size = (try? FileManager.default.attributesOfItem(atPath: logURL.path))?[.size] as? Int
+        if size == nil || size! > 5_000_000 {
+            FileManager.default.createFile(atPath: logURL.path, contents: nil)
+        }
+        let log = try? FileHandle(forWritingTo: logURL)
+        log?.seekToEndOfFile()
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        p.arguments = ["\(dir)/manager.py", "serve", "--port", "\(port)", "--app", "\(getpid())"] + (again ? ["--again"] : [])
+        p.currentDirectoryURL = URL(fileURLWithPath: dir)
+        p.standardOutput = log
+        p.standardError = log
+        guard (try? p.run()) != nil else { return }
+        child = p
+        server = p.processIdentifier
+    }
+
+    func serverAlive() -> Bool {
+        if let p = child, p.processIdentifier == server { return p.isRunning }
+        return server > 0 && kill(server, 0) == 0
+    }
+
+    /// The same limit as the watchdog: 3 restarts without 10 good minutes in between, then stop trying.
+    func checkServer() {
+        guard server > 0, !starting, !quitting, !serverAlive() else { return }
+        if Date().timeIntervalSince(lastRestart) > 600 { restarts = 0 }
+        if restarts >= 3 {
+            server = 0
+            say("Brumesse was restarted 3 times and keeps stopping, so she stopped trying. " +
+                "The reason is in ~/Library/Logs/Brumesse.log. Press ⌘R to try again.")
+            notify([["title": "Brumesse needs you",
+                     "text": "She was restarted 3 times and keeps stopping. Until you open her, nobody looks after your agents."]])
+            return
+        }
+        restarts += 1
+        lastRestart = Date()
+        startServer(again: true)
+    }
+
+    func say(_ text: String) {
+        web.loadHTMLString("<body style='font:14px -apple-system;padding:40px 24px;color:#888'>\(text)</body>", baseURL: nil)
+    }
+
+    /// `kill` asks politely, so it is a Quit and not a crash. The handler does nothing by itself; ignoring
+    /// the signal instead would make the server ignore it too.
+    func quitOnTerm() {
+        signal(SIGTERM) { _ in }
+        termSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        termSource?.setEventHandler { NSApp.terminate(nil) }
+        termSource?.resume()
+    }
+
     func applicationWillTerminate(_ note: Notification) {
-        server?.terminate()  // the models keep running; only the manager's engine stops
+        quitting = true
+        if server == 0 { server = askServer().pid }  // quit before the first answer
+        if serverAlive() { kill(server, SIGTERM) }  // the models keep running; only the manager's engine stops
     }
 
     // MARK: window
@@ -194,7 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
               let body = message.body as? [String: Any] else { return }
         showCount((body["badge"] as? NSNumber)?.intValue ?? 0)
         let notes = body["notes"] as? [[String: Any]] ?? []
-        if !notes.isEmpty { notify(notes.prefix(5)) }
+        if !notes.isEmpty { notify(Array(notes.prefix(5))) }
     }
 
     func showCount(_ n: Int) {
@@ -205,7 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     // macOS asks for permission the first time there is something to say.
-    func notify(_ notes: ArraySlice<[String: Any]>) {
+    func notify(_ notes: [[String: Any]]) {
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
             guard granted else { return }
@@ -298,7 +357,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSApp.mainMenu = main
     }
 
-    @objc func reload() { web.reload() }
+    @objc func reload() {
+        if server == 0 && !starting {  // she gave up, or never started: try again
+            restarts = 0
+            startServer(again: true)
+        } else {
+            web.reload()
+        }
+    }
 }
 
 let app = NSApplication.shared
