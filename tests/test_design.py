@@ -62,6 +62,11 @@ class TonesTest(unittest.TestCase):
             found = re.findall(r"(?:color|background|fill|stroke|border)[a-z-]*\s*[:=]\s*[\"'`]?\s*#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(", read(path), flags=re.I)
             self.assertEqual(found, [], path)
 
+    def test_what_the_computer_draws_has_our_tones_too(self):
+        # Left alone, a Mac draws ticks and sliders in blue, and a scroll bar nearly as bright as the words.
+        self.assertEqual(set(re.findall(r"accent-color:\s*([^;]+)", CSS)), {"var(--soft)"})
+        self.assertEqual([body.strip() for names, body in RULES if "scrollbar-color" in body], ["scrollbar-color: var(--line) transparent;"])
+
     def test_nothing_glows_and_nothing_is_shaded(self):
         self.assertEqual(re.findall(r"text-shadow|drop-shadow|backdrop-filter|blur\(", CSS), [])
         for names, body in RULES:

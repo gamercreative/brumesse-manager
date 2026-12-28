@@ -65,7 +65,7 @@ They stand at the top of `ui/style.css` and nowhere else. Everything takes them 
 | `--ink` | `#f2f2f2` | `#121212` | words, and what is lit |
 | `--soft` | `#b4b4b4` | `#3a3a3a` | second words: hints, names of facts, times |
 | `--halo` | `#808080` | `#565656` | marks that have to be seen, such as an empty ring or a bar. Never words |
-| `--line` | `rgba(255, 255, 255, .34)` | `rgba(0, 0, 0, .5)` | the edge of what you can press or write in |
+| `--line` | `rgba(255, 255, 255, .34)` | `rgba(0, 0, 0, .5)` | the edge of what you can press or write in, and a scroll bar |
 | `--hairline` | `rgba(255, 255, 255, .14)` | `rgba(0, 0, 0, .14)` | between rows, round a plate, the grid of a graph |
 | `--fill` | `rgba(255, 255, 255, .09)` | `rgba(0, 0, 0, .06)` | under the pointer, behind what you chose, in a quiet button |
 | `--room` | `#1a1a1a` | `#d6d6d6` | the ground |

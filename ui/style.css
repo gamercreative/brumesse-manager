@@ -48,6 +48,9 @@ summary::marker { color: var(--halo); }
 /* the keyboard's place: always visible */
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 
+/* a scroll bar is an edge you can press; the computer's own is among the brightest things in the room */
+html { scrollbar-color: var(--line) transparent; }
+
 /* a plate (the scripts call it glass, after what the window was made of before) */
 .glass { position: relative; background: var(--plate); border: 1px solid var(--hairline); border-radius: var(--round-plate); }
 
