@@ -63,9 +63,11 @@ class TonesTest(unittest.TestCase):
             self.assertEqual(found, [], path)
 
     def test_what_the_computer_draws_has_our_tones_too(self):
-        # Left alone, a Mac draws ticks and sliders in blue, and a scroll bar nearly as bright as the words.
+        # Left alone, a Mac draws ticks and sliders in blue, a scroll bar nearly as bright as the words, and the lines
+        # of a collapsed table twice.
         self.assertEqual(set(re.findall(r"accent-color:\s*([^;]+)", CSS)), {"var(--soft)"})
         self.assertEqual([body.strip() for names, body in RULES if "scrollbar-color" in body], ["scrollbar-color: var(--line) transparent;"])
+        self.assertNotRegex(CSS, r"border-collapse:\s*collapse")
 
     def test_nothing_glows_and_nothing_is_shaded(self):
         self.assertEqual(re.findall(r"text-shadow|drop-shadow|backdrop-filter|blur\(", CSS), [])
