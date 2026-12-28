@@ -12,8 +12,8 @@ const rightBoxes = (may, id) => RIGHTS.map(([r, label, hint]) => `<label title="
 
 function thisMac() {
   return `<div class="panel-head"><h2>This machine</h2><span class="pill">${esc(data.machine)}</span></div>
-    <dl class="kv" style="grid-template-columns:110px 1fr">${data.addresses.map((a) => `<dt>${esc(a.kind)}</dt>
-      <dd style="flex-direction:column;align-items:flex-start;gap:2px"><div class="btns"><code>${esc(a.host)}</code>${copyBtn(a.host)}</div>
+    <dl class="kv" style="grid-template-columns:fit-content(150px) minmax(0,1fr)">${data.addresses.map((a) => `<dt>${esc(a.kind)}</dt>
+      <dd><div class="btns"><code>${esc(a.host)}</code>${copyBtn(a.host)}</div>
         <small class="faint">${esc(a.note)}</small></dd>`).join("")}</dl>`;
 }
 

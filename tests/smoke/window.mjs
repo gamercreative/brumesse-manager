@@ -52,6 +52,10 @@ const sticksOut = () => {
   return out;
 };
 
+// The first rule of docs/DESIGN.md: one light on a page at most. A lit button has the brightness of the words.
+const lit = () => [...document.querySelectorAll(".btn")].filter((b) => b.offsetParent
+  && getComputedStyle(b).backgroundColor === getComputedStyle(document.body).color).map((b) => b.textContent.trim());
+
 async function everyPage(page) {
   await page.waitForFunction(() => document.querySelectorAll('#nav [data-page="chat"], #nav [data-page="settings"]').length === 2);
   const ids = await page.$$eval("#nav [data-page]:not(.hidden)", (all) => all.map((b) => b.dataset.page));
@@ -61,11 +65,14 @@ async function everyPage(page) {
       const view = document.querySelector("#view");
       return view.innerText.trim() && !/Loading…|Looking for engines…|Reading the sensors…/.test(view.innerText);
     }, null, { timeout: 20000 });
+    const lights = await page.evaluate(lit);
+    assert.ok(lights.length <= 1, `${id} has ${lights.length} lights: ${lights}`);
     if (id === "devices") {
       await page.fill('#deviceForm [name="name"]', "Air");
       await page.click("#deviceAdd");
       await page.locator("#codeDone").waitFor();
       await page.click("#devicesList [data-revoke]");  // the first click only asks: its longest label
+      assert.deepEqual(await page.evaluate(lit), ["Confirm revoke"], "the question has the light");
     }
     for (const width of [1200, 900]) {
       await page.setViewportSize({ width, height: 820 });
@@ -126,7 +133,7 @@ async function oneChat(page) {
 try {
   await serverIsUp();
   browser = await playwright[process.argv[2] || "chromium"].launch();
-  const page = await browser.newPage({ viewport: { width: 1200, height: 820 } });
+  const page = await browser.newPage({ viewport: { width: 1200, height: 820 }, reducedMotion: "reduce" });  // nothing is half lit
   page.setDefaultTimeout(15000);
   const problems = [];
   page.on("console", (m) => { if (m.type() === "error") problems.push(`${m.text()} (${m.location().url})`); });

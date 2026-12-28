@@ -28,6 +28,7 @@ with **Allow once** and **Deny**. A request nobody answers within 60 minutes is 
 Qwen Code has to be installed there and pointed at a model (Clients page).
 
 Messages and code blocks have a copy button, the pencil renames a chat, and the search box looks through
-titles, messages and answers. The Mac app counts what waits for you in the menu bar and sends a
-notification when a chat needs your approval or is finished while you look elsewhere. For a record outside
-Brumesse, `python3 manager.py chat export --since 2026-12-01` prints one JSON line per message.
+titles, messages and answers. In the list, a chat that waits for your approval has the full light and the words
+"needs you". The Mac app counts what waits for you in the menu bar and sends a notification when a chat needs your
+approval or is finished while you look elsewhere. For a record outside Brumesse,
+`python3 manager.py chat export --since 2026-12-01` prints one JSON line per message.

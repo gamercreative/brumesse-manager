@@ -96,3 +96,9 @@ Choices that had a real alternative, oldest first. Three lines each: what, why, 
 - What else: `KeepAlive` in the login item. launchd then covers only a copy it started itself, not one you opened or
   just built, and the login item's `open` ends at once, so it would have to run the app in another way.
 - After a crash Start all isn't run: the watchdog knows what was meant to run, and Start all would start more.
+
+## The window follows Brumesse's design language (2.11, 2026-12-28)
+
+- What: one light in a grey room. Eight tones, four signs and two typefaces instead of glass and a colour per state.
+- Why: the window is there to show what needs you. With a colour for every state, everything asked for attention.
+- What else: the same after the seven days. akram chose to do it now, so the joint test runs on the window that stays.

@@ -24,18 +24,21 @@ let query = "";         // what the search box holds
 let found = null;       // the machine's answer to it, null until it is there
 let searching = false;
 let searchTimer = null;
+let room = null;        // watches how much room the messages have
 
 function makeKey() {
   if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
   return "k-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
 }
 
+// Full light only for what waits for you. What failed is over: an empty ring, and the list says it in a word.
 function dotClass(status) {
-  if (status === "running" || status === "waiting_approval" || status === "queued") return "busy";
-  if (status === "done") return "on";
-  if (status === "failed" || status === "interrupted") return "bad";
-  return "";
+  if (status === "waiting_approval") return "bad";
+  if (status === "running" || status === "queued") return "busy";
+  return status === "done" ? "on" : "";
 }
+
+const LIST_WORDS = { waiting_approval: "needs you", running: "working", failed: "failed", interrupted: "interrupted", stopped: "stopped" };
 
 function statusLabel(status) {
   return {
@@ -144,10 +147,11 @@ function renderList() {
   const html = hits.map(({ chat: c, snippet }) => {
     const sel = c.id === openId ? " sel" : "";
     const repoTag = c.repo ? `<span>· ${esc(c.repo)}</span>` : "";
+    const word = LIST_WORDS[c.status] ? `<span>· ${LIST_WORDS[c.status]}</span>` : "";
     return `<button type="button" class="chat-item${sel}" data-chat="${esc(c.id)}">
       <div class="chat-item-top"><span class="dot ${dotClass(c.status)}"></span><span class="chat-item-title">${esc(c.title || "New chat")}</span></div>
       ${snippet ? `<div class="chat-item-snippet">${esc(snippet)}</div>` : ""}
-      <div class="chat-item-meta"><span>${esc(agentLabel(c.agent))}</span>${repoTag}${placePill(c)}</div>
+      <div class="chat-item-meta"><span>${esc(agentLabel(c.agent))}</span>${repoTag}${word}${placePill(c)}</div>
     </button>`;
   }).join("");
   setHTML(box, html);
@@ -258,7 +262,7 @@ function renderHead() {
   if (badge) {
     // waiting in line says more than "Queued"
   } else if (active) {
-    badge = `<span class="pill warn"><span class="dot busy"></span>${esc(statusLabel(active.status))}</span>`;
+    badge = `<span class="pill warn"><span class="dot ${dotClass(active.status)}"></span>${esc(statusLabel(active.status))}</span>`;
   } else if (chat.status) {
     const cls = chat.status === "done" ? "ok" : (chat.status === "failed" || chat.status === "interrupted" ? "bad" : "");
     badge = `<span class="pill ${cls}">${esc(statusLabel(chat.status))}</span>`;
@@ -508,10 +512,22 @@ function renderEmptyStream(msg) {
   stream.appendChild(div);
 }
 
+const nearEnd = (el) => el.scrollHeight - el.scrollTop - el.clientHeight <= 40;
+
+// The bar with the changes arrives after the messages and takes some of their room. Whoever was at the end
+// stays there, or the question that waits for you would end up out of sight.
+function keepEnd(stream) {
+  let end = true, height = 0;
+  // A scroll that is told together with the new size says nothing about where the reader was before it.
+  stream.addEventListener("scroll", () => { if (stream.clientHeight === height) end = nearEnd(stream); });
+  room = new ResizeObserver(() => { height = stream.clientHeight; if (end) stream.scrollTop = stream.scrollHeight; });
+  room.observe(stream);
+}
+
 function renderStream(newTurns, newEvents, forceScroll) {
   if (!root) return;
   const stream = $("#chatStream", root);
-  const atBottom = forceScroll || (stream.scrollHeight - stream.scrollTop - stream.clientHeight <= 40);
+  const atBottom = forceScroll || nearEnd(stream);
 
   if (openId === null) {
     return renderEmptyStream("Choose an agent above and write a message below to start a new chat.");
@@ -899,6 +915,7 @@ export default {
     $("#chatSearch", el).addEventListener("input", (e) => setSearch(e.target.value));
 
     initGitBar($("#chatGit", el));
+    keepEnd($("#chatStream", el));
     const input = $("#chatInput", el);
     input.addEventListener("input", () => {
       if (failedHere() && input.value !== failedSend.text) failedSend = null;
@@ -918,6 +935,7 @@ export default {
     threadEpoch += 1;
     clearTimeout(pollTimer);
     clearTimeout(searchTimer);
+    room.disconnect();
     pollTimer = null;
     root = null;
   },

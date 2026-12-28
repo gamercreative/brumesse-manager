@@ -1,11 +1,12 @@
 import { api, $, esc, icon, busy, toast, emit, on, armed, copyText, store, isRemote, targetName, setHTML } from "../core.js";
 
 // Benchmark: run the same tests on llama.cpp presets and Ollama models, then compare them.
-// Charts: generation speed (one hue, ranked bars) and prompt speed by prompt length (one line per run).
+// Charts: generation speed (ranked bars) and prompt speed by prompt length (one line per run).
 
 let root = null, data = null, plan = store.get("benchPlan", { suite: "quick", presets: [], ollama: [] });
 let selected = null;            // run ids shown in the charts
-const slot = new Map();         // run id -> color slot, kept while the run stays selected (color follows the run)
+const slot = new Map();         // run id -> its grey and its kind of line, kept while the run stays selected
+let best = null;                // the fastest of them: the one that is lit, in the bars, the lines and the table
 const SIZES = [512, 4096, 16384];
 const MAX_SERIES = 8;
 
@@ -40,7 +41,10 @@ function syncSelection() {
   selected = selected.filter((id) => ok.has(id));
   for (const id of [...slot.keys()]) if (!selected.includes(id)) slot.delete(id);
   selected.forEach(pickSlot);
+  best = selected.reduce((top, id) => (ok.get(id).gen_tps ?? 0) > (top ? ok.get(top).gen_tps : 0) ? id : top, null);
 }
+
+const tone = (r) => r.id === best ? "var(--s1)" : `var(--s${slot.get(r.id) + 2})`;
 
 // ---------------------------------------------------------------- run panel
 
@@ -119,8 +123,9 @@ function promptChart(rows, width) {
       <text class="tick" x="${L - 8}" y="${y(t) + 4}" text-anchor="end">${Math.round(t).toLocaleString()}</text>`).join("");
   g += SIZES.map((s, i) => `<text class="tick" x="${x(i)}" y="${H - 8}" text-anchor="middle">${tk(s)} tokens</text>`).join("");
   g += `<line class="axis" x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}"/>`;
-  for (const s of series) {
-    const c = `var(--s${slot.get(s.r.id) + 1})`;
+  const lit = (s) => s.r.id === best;
+  for (const s of [...series.filter((s) => !lit(s)), ...series.filter(lit)]) {  // the lit line lies on top
+    const c = tone(s.r);
     if (s.pts.length > 1) g += `<polyline class="ln" stroke="${c}" points="${s.pts.map((p) => `${x(p.i)},${y(p.v)}`).join(" ")}"/>`;
     g += s.pts.map((p) => `<circle class="dot" cx="${x(p.i)}" cy="${y(p.v)}" r="4.5" fill="${c}"/>`).join("");
   }
@@ -129,7 +134,7 @@ function promptChart(rows, width) {
 }
 
 function legend(rows) {
-  return rows.length > 1 ? `<div class="legend">${rows.map((r) => `<span><i style="background:var(--s${slot.get(r.id) + 1})"></i>${esc(name(r))}</span>`).join("")}</div>` : "";
+  return rows.length > 1 ? `<div class="legend">${rows.map((r) => `<span><i style="background:${tone(r)}"></i>${esc(name(r))}</span>`).join("")}</div>` : "";
 }
 
 function charts() {
@@ -165,7 +170,7 @@ function table() {
     ${rows.map((r) => {
       const on = selected.includes(r.id), st = r.settings || {};
       const head = `<td>${r.error ? "" : `<input type="checkbox" data-sel="${esc(r.id)}" ${on ? "checked" : ""} ${!on && full ? "disabled" : ""}
-          title="Show in the charts">${on ? `<i class="key" style="background:var(--s${slot.get(r.id) + 1})"></i>` : ""}`}</td>
+          title="Show in the charts">${on ? `<i class="key" style="background:${tone(r)}"></i>` : ""}`}</td>
         <td><b>${esc(name(r))}</b> <span class="pill">${esc(r.engine || "")}</span>
           <small class="faint">${esc(r.time || "")} · ${esc(r.suite || "")}${r.machine && r.machine !== data.machine ? " · " + esc(r.machine) : ""}</small></td>
         <td class="faint">${st.ctx ? tk(st.ctx) : "–"}${st.kv ? " · " + esc(st.kv) : ""}${st.mtp ? " · MTP " + esc(st.mtp) : ""}</td>`;
@@ -226,7 +231,7 @@ function showLineTip(svg, clientX) {
   rows.map((r) => ({ r, p: pf(r, SIZES[i]) })).filter((x) => x.p && x.p.size !== null && x.p.tps != null)
     .sort((a, b) => b.p.tps - a.p.tps).forEach(({ r, p }) => {
       const line = document.createElement("div"); line.className = "tip-row";
-      const key = document.createElement("i"); key.style.background = `var(--s${slot.get(r.id) + 1})`;
+      const key = document.createElement("i"); key.style.background = tone(r);
       const v = document.createElement("b"); v.textContent = `${num(p.tps)} tok/s`;
       const n = document.createElement("span"); n.className = "faint"; n.textContent = ` ${name(r)} · first token ${num(p.seconds)} s`;
       line.append(key, v, n); tip.append(line);

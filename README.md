@@ -5,11 +5,12 @@ machines without you watching over them. She gives agents such as **Hermes** and
 to think with, through **Ollama** or **llama.cpp**, keeps what they need running, and tells you when something
 needs you.
 
-![The Overview page, with made-up readings](docs/images/overview.png)
+![The Overview page with made-up readings. One agent works, and another has the light because it waits for an answer](docs/images/overview.png)
 
 - **One place** for your models, the servers that run them, their settings and their logs.
 - **It looks after itself**: restarts a server that crashed or hangs, keeps a week of temperatures, and tells
   you when something needs you.
+- **One light in a grey room**: what needs you is lit, and everything else stays quiet. So one look is enough.
 - **Several machines**: let one run the models and control it from another, over an encrypted link with a key
   per device.
 - **Chat with agents** (preview): **Hermes**, and **Qwen Code**, which works on its own branch of your repo.
@@ -69,8 +70,10 @@ address is `http://127.0.0.1:8080/v1`: press **Tuned preset** beside a GGUF file
 | [Linking machines](docs/LINKING.md) | let one machine control another, and what it may do |
 | [Chat](docs/CHAT.md) | Hermes and Qwen Code in the window |
 | [Architecture](docs/ARCHITECTURE.md) | how it is built, and why |
+| [Design](docs/DESIGN.md) | how it looks and why, the four signs, and what to do when you add something |
 | [Contributing](CONTRIBUTING.md) | how to run the tests, add an engine or a page, and report a problem |
 
 ## License
 
-Copyright 2026 Akram Seifeddine. Licensed under the [Apache License 2.0](LICENSE).
+Copyright 2026 Akram Seifeddine. Licensed under the [Apache License 2.0](LICENSE). The two typefaces in `ui/fonts/`
+have a licence of their own, the SIL Open Font License, which lies beside them.

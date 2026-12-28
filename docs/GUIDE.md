@@ -16,6 +16,17 @@ What each part of Brumesse does. For the first steps, see the [README](../README
 | Settings | Ollama and Hermes, engines, startup (per machine, stored in `config.json`, see below) |
 | Logs | llama.cpp, Ollama, gateway, Hermes and manager logs |
 
+### What the signs say
+
+![The four signs on their cards: off, calm, working and needs you. By night above, by day below](images/signs.png)
+
+The more light, the more it needs you. An empty ring is off or over, a quiet dot is well, and a small light on its way
+round is working. The full light needs you: an agent waits for your answer, or something is wrong that Brumesse can't
+put right by herself. A page has one lit button at most, the one to look at first.
+
+In the menu bar it is her shape. An outline means that nothing waits for you. When it is full, something does, and the
+number beside it says how much. A sun means that the Mac stays awake with the lid closed.
+
 ## Where settings live
 
 `config.json` is kept outside the project folder, so `git pull` never touches it:

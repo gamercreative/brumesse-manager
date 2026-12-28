@@ -81,6 +81,14 @@ class PanelTest(AgentCase):
         line = self.lines()["Hermes"]
         self.assertEqual((line["on"], line["detail"]), (False, "ready · qwen4 at 192.168.1.125:8080 doesn't answer"))
 
+    def test_a_job_that_waits_for_your_answer_needs_you(self):
+        _, turn = self.job("hermes")
+        self.assertEqual((self.lines()["Hermes"]["busy"], self.lines()["Hermes"]["needs"]), (True, False))
+        chat_store.set_turn_approval(turn["id"], {"request_id": "r", "execution_generation": 1})
+        line = self.lines()["Hermes"]
+        self.assertIn("waits for your answer", line["detail"])
+        self.assertEqual((line["needs"], self.lines()["Qwen Code"]["needs"]), (True, False))
+
     def test_no_chat_title_and_no_password_in_it(self):
         self.qwen.url = "http://me:hunter2@192.168.1.125:8080/v1"
         self.job()

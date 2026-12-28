@@ -114,7 +114,7 @@ function serverPanel() {
         <dt>Access</dt><dd>${s.auth ? '<span class="pill ok">API key required</span>' : '<span class="faint">no API key</span>'}</dd>
       </dl>
     </div>
-    <div class="btns" style="margin-top:12px">${actionBtn("restart:llama", "Restart", "primary", "restart")}${actionBtn("stop:llama", "Stop", "", "stop")}
+    <div class="btns" style="margin-top:12px">${actionBtn("restart:llama", "Restart", s.differs ? "primary" : "", "restart")}${actionBtn("stop:llama", "Stop", "", "stop")}
       <button class="btn" data-action="bench:llama" ${b || !ready ? "disabled" : ""}>${icon("gauge")}Quick benchmark</button></div>`;
 }
 
