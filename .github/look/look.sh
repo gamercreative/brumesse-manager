@@ -8,7 +8,7 @@ if [ "$1" = pages ]; then
   H=$RUNNER_TEMP/home; mkdir -p "$H"; export XDG_CONFIG_HOME=$H/c XDG_STATE_HOME=$H/s BRUMESSE_TEST_ECHO=1
   HOME=$H /usr/bin/python3 -B -c "from hm.config import update_settings; update_settings(chat_enabled=True, runner_enabled=True, runner_bind='127.0.0.1', runner_port=8902)"
   HOME=$H /usr/bin/python3 -B manager.py serve --port 8901 & server=$!
-  up 8901; NODE_PATH=$RUNNER_TEMP/pw/node_modules BROWSER=webkit node .github/look/tour.mjs http://127.0.0.1:8901/ $P 1200 792
+  up 8901; NODE_PATH=$RUNNER_TEMP/pw/node_modules BROWSER=webkit node .github/look/tour.mjs http://127.0.0.1:8901/ $P 1200 792 '' dark full
   kill $server
 else
   night() { osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $1"; sleep 3; }
