@@ -1,0 +1,18 @@
+# Temporary: photos of the real app on a Mac. It goes again with the next commit.
+name: Look on a Mac
+
+on:
+  push:
+    branches: [claude/project-thread-ar1xuh]
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Photos of the real app
+        run: .github/look/look.sh
