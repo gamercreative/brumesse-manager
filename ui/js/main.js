@@ -26,8 +26,6 @@ const versions = {};   // the Brumesse version each machine reported: a new one 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let switching = false;  // switchTarget shows the page itself
 let PAGES = [];
-const native = new URLSearchParams(location.search).get("shell") === "glass";
-if (native) document.body.classList.add("native");
 
 let page = null, pageTimer = null, lastFinished = null, remoteError = null, activityOpen = false;
 
@@ -148,7 +146,8 @@ function renderActivity() {
   const st = state.status;
   if (!st) return;
   const j = st.job;
-  const lead = j.running ? '<div class="spinner"></div>' : j.name ? `<span class="dot ${j.ok ? "on" : "bad"}"></span>` : `<span class="dot"></span>`;
+  // A job that failed opens this and has the full light until you close it. Then the word is enough.
+  const lead = j.running ? '<div class="spinner"></div>' : `<span class="dot ${!j.name ? "" : j.ok ? "on" : activityOpen ? "bad" : ""}"></span>`;
   $("#activityBar").innerHTML = `${lead}<div class="title">${j.name ? esc(j.name) + (j.running ? "…" : j.ok ? " · done" : " · failed") : "Nothing running"}</div>
     <span class="faint">${isRemote() ? esc(targetName()) : ""}</span>${icon(activityOpen ? "x" : "logs")}`;
   $("#activityLog").textContent = j.lines.join("\n") || "No output yet.";

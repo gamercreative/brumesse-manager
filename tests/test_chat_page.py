@@ -41,6 +41,12 @@ class ChatPageTest(NodePageTest):
     def test_a_request_says_when_it_is_denied(self):
         self.scenario("a_request_says_when_it_is_denied")
 
+    def test_a_waiting_chat_has_the_sign_that_needs_you(self):
+        self.scenario("a_waiting_chat_has_the_sign_that_needs_you")
+
+    def test_the_end_stays_in_sight(self):
+        self.scenario("the_end_stays_in_sight")
+
     def test_mode_pill(self):
         self.scenario("mode_pill")
 

@@ -1,16 +1,15 @@
-// Brumesse.app: a translucent window + menu-bar icon around manager.py's local web UI.
+// Brumesse.app: a window and a sign in the menu bar around manager.py's local web UI.
 // Built by ../build-app.sh; the path to manager.py is stored in Info.plist (BrumesseDir).
 //
-// The window is glass: an NSVisualEffectView blurs the desktop behind it, and the web view on top
-// is transparent, so the page's glass panels float over your wallpaper. Launched with --hidden
-// (start at login), it lives in the menu bar until you open the window.
+// The window is one grey room, by night and by day (docs/DESIGN.md). Its title bar has the grey of the page, and
+// the web view is clear, so you see the same grey until the page is there. Launched with --hidden (start at
+// login), it lives in the menu bar until you open the window.
 import Cocoa
 import UserNotifications
 import WebKit
 
 let port = 8765
 let baseURL = URL(string: "http://127.0.0.1:\(port)/")!
-let pageURL = URL(string: "http://127.0.0.1:\(port)/?shell=glass")!
 let startHidden = CommandLine.arguments.contains("--hidden")
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, WKScriptMessageHandler,
@@ -26,6 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     var termSource: DispatchSourceSignal?
     var statusItem: NSStatusItem!
     var awakeItem: NSMenuItem!
+    var waiting = 0              // how many things wait for you
+    var awake = false            // the Mac stays awake with the lid closed
 
     func applicationDidFinishLaunching(_ note: Notification) {
         buildMenu()
@@ -82,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 self.starting = false
                 if answer.pid > 0 { self.server = answer.pid }
                 if answer.ok {
-                    self.web.load(URLRequest(url: pageURL))
+                    self.web.load(URLRequest(url: baseURL))
                 } else if self.serverAlive() || self.server == 0 {
                     self.say("Could not start manager.py. See ~/Library/Logs/Brumesse.log")
                 }  // else it crashed while starting: checkServer tries again
@@ -136,7 +137,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func say(_ text: String) {
-        web.loadHTMLString("<body style='font:14px -apple-system;padding:40px 24px;color:#888'>\(text)</body>", baseURL: nil)
+        web.loadHTMLString("""
+            <style>body { font: 16px/1.5 -apple-system; max-width: 36em; margin: 0; padding: 40px 24px; color: #3a3a3a }
+            @media (prefers-color-scheme: dark) { body { color: #b4b4b4 } }</style>\(text)
+            """, baseURL: nil)
     }
 
     /// `kill` asks politely, so it is a Quit and not a crash. The handler does nothing by itself; ignoring
@@ -156,6 +160,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     // MARK: window
 
+    /// The grey of the room: --room in ui/style.css, by night and by day.
+    let room = NSColor(name: nil) { look in
+        let grey: CGFloat = look.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0x1a : 0xd6
+        return NSColor(srgbRed: grey / 255, green: grey / 255, blue: grey / 255, alpha: 1)
+    }
+
     func buildWindow() {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 820),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -163,28 +173,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.title = "Brumesse"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.isOpaque = false
-        window.backgroundColor = .clear
+        window.backgroundColor = room
         window.minSize = NSSize(width: 760, height: 520)
         window.isReleasedWhenClosed = false
         window.delegate = self
-
-        let glass = NSVisualEffectView()
-        glass.material = .underWindowBackground
-        glass.blendingMode = .behindWindow
-        glass.state = .followsWindowActiveState
-        window.contentView = glass
 
         let config = WKWebViewConfiguration()
         config.userContentController.add(self, name: "brumesse")
         web = WKWebView(frame: .zero, configuration: config)
         web.uiDelegate = self
         web.setValue(false, forKey: "drawsBackground")
-        if #available(macOS 12.0, *) { web.underPageBackgroundColor = .clear }
         // Leave the title bar strip to the window so it can still be dragged by its top edge.
         web.frame = window.contentLayoutRect
         web.autoresizingMask = [.width, .height]
-        glass.addSubview(web)
+        window.contentView?.addSubview(web)
 
         window.center()
         window.setFrameAutosaveName("BrumesseWindow")
@@ -257,6 +259,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func showCount(_ n: Int) {
+        waiting = n
+        showSign()
         statusItem.length = n > 0 ? NSStatusItem.variableLength : NSStatusItem.squareLength
         statusItem.button?.imagePosition = n > 0 ? .imageLeft : .imageOnly
         statusItem.button?.title = n > 0 ? " \(n)" : ""
@@ -300,21 +304,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return out.range(of: #"SleepDisabled\s+1"#, options: .regularExpression) != nil
     }
 
-    // The silhouette (Resources/MenuIcon.png, a template image so it follows the menu bar's color);
-    // a sun while the Mac stays awake with the lid closed.
-    lazy var menuIcon: NSImage? = {
-        let img = Bundle.main.image(forResource: "MenuIcon")
-        img?.isTemplate = true
-        img?.accessibilityDescription = "Brumesse"
-        return img
-    }()
-
     func refreshAwakeIcon() {
-        let on = sleepDisabled()
-        awakeItem?.state = on ? .on : .off
-        statusItem.button?.image = on
-            ? NSImage(systemSymbolName: "sun.max.fill", accessibilityDescription: "Brumesse (staying awake)")
-            : (menuIcon ?? NSImage(systemSymbolName: "server.rack", accessibilityDescription: "Brumesse"))
+        awake = sleepDisabled()
+        awakeItem.state = awake ? .on : .off
+        showSign()
+    }
+
+    /// One tone and no colour, like everything in the menu bar: an outline of her while all is well, a sun while
+    /// the Mac stays awake with the lid closed, and full only when something waits for you.
+    func showSign() {
+        let words = waiting > 0 ? "Brumesse needs you" : awake ? "Brumesse (staying awake)" : "Brumesse"
+        let sign = waiting == 0 && awake ? NSImage(systemSymbolName: "sun.max", accessibilityDescription: words)
+            : Bundle.main.image(forResource: waiting > 0 ? "MenuIconFull" : "MenuIcon")
+        sign?.isTemplate = true
+        sign?.accessibilityDescription = words
+        statusItem.button?.image = sign
+        statusItem.button?.toolTip = words
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) { refreshAwakeIcon() }

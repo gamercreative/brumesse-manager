@@ -16,6 +16,15 @@ class WindowShellTest(NodePageTest):
     def test_benchmark_waits_for_its_data(self):
         self.scenario("benchmark_waits_for_its_data")
 
+    def test_the_fastest_run_is_the_lit_one(self):
+        self.scenario("the_fastest_run_is_the_lit_one")
+
+    def test_a_failed_job_is_lit_until_you_close_it(self):
+        self.scenario("a_failed_job_is_lit_until_you_close_it")
+
+    def test_restart_is_lit_only_when_something_changed(self):
+        self.scenario("restart_is_lit_only_when_something_changed")
+
     def test_enter_in_a_form_submits_nothing(self):
         self.scenario("enter_in_a_form_submits_nothing")
 

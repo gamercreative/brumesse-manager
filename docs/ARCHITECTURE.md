@@ -333,15 +333,17 @@ hm/
   chat_git.py chat_proc.py  the branches and folders of chats; running programs for them
   status.py server.py the status payload and the HTTP API
 ui/
-  index.html style.css  the window and its glass design
+  index.html style.css  the window and its design (docs/DESIGN.md)
+  fonts/                the two typefaces and their licences
   js/core.js js/main.js shared helpers, the sidebar, polling, the device switch
   js/pages/*.js         the custom pages (llama.cpp, Models, Chat, Benchmark, Fans, Clients, Devices, Logs)
   js/lib/*.js           logic without a browser: code blocks, search, notifications
   js/panels/*.js        the generic panels other pages are made of (meter, table, form, ...)
 modules/              drop-in packages that add cards, actions and pages without touching hm/ or ui/
-app/main.swift        the macOS window (vibrancy) and menu-bar icon; build-app.sh builds it
-app/icon.png          the app icon, made by app/make_icon.py from app/icon-photo.jpg
-app/MenuIcon*.png     the menu-bar silhouette; ui/brand.png is the sidebar's copy of the icon
+app/main.swift        the macOS window and the sign in the menu bar; build-app.sh builds it
+app/icon.png          the app icon. app/make_icon.py makes the two below from it
+app/MenuIcon*.png     her shape for the menu bar: an outline, and full when something waits for you
+ui/brand.png          the sidebar's copy of the icon
 install-linux.sh      the systemd user service on Linux; linux/ollama-helper is its root helper
 ```
 

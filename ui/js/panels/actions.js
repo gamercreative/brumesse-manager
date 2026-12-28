@@ -9,7 +9,7 @@ export default function actions(d) {
       ${list(i.lines).length ? `<ul>${list(i.lines).map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` : ""}
       <div class="btns">${buttons(i.buttons)}</div>`;
     if (i.tone) return `<div class="banner glass"><h3>${icon("alert")} ${esc(i.title)}</h3>${body}</div>`;
-    return `<div style="font-weight:600;margin-bottom:4px;display:flex;gap:8px;align-items:center">
+    return `<div style="font-weight:500;margin-bottom:4px;display:flex;gap:8px;align-items:center">
       ${i.on === undefined ? "" : `<span class="dot ${i.on ? "on" : ""}"></span>`}${esc(i.title)}</div>${body}`;
   }).join(`<div style="height:12px"></div>`);
 }

@@ -43,6 +43,7 @@ macOS, and opens every page in a real browser (`tests/smoke/window.mjs`).
 4. Commands run as argument lists, never through a shell.
 5. Keys are never logged, sent to the window or saved in the settings.
 6. A bug fix comes with a test that fails without it.
+7. What you can see follows [docs/DESIGN.md](docs/DESIGN.md): its tones, one of its four signs, one light on a page.
 
 By sending a change you agree that it is licensed under the [Apache License 2.0](LICENSE), like the rest.
 

@@ -28,11 +28,11 @@ export default {
   subtitle: () => isRemote() ? "llama.cpp and Ollama logs of the linked machine" : "Live logs from every part of the stack",
   mount(el) {
     root = el;
-    el.innerHTML = `<section class="glass panel">
+    el.innerHTML = `<section class="glass panel log-page">
         <div class="panel-head"><div class="tabs" id="logTabs"></div><div class="spacer"></div>
           <span class="hint mono" id="logPath"></span>
           <label class="switch"><input type="checkbox" id="follow" checked><span class="text">Follow</span></label></div>
-        <pre id="logText" style="max-height:calc(100vh - 230px);min-height:300px">Loading…</pre></section>`;
+        <pre id="logText">Loading…</pre></section>`;
     tabs();
     el.addEventListener("click", (e) => {
       const b = e.target.closest("[data-log]");

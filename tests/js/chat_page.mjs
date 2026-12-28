@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { El, requests, settle, runTimers, waiting } from "./browser.mjs";
+import { El, measure, requests, settle, runTimers, waiting } from "./browser.mjs";
 
 const chat = (await import(process.argv[2])).default;
 
@@ -211,6 +211,33 @@ const scenarios = {
       turn("t1", "one", 1, { status: "waiting_approval", approval: { request_id: "r1", command: "ls", expires } }),
     ]));
     assert.match(stream(root), /Denied automatically at (14:07|02:07)/);
+  },
+
+  async a_waiting_chat_has_the_sign_that_needs_you() {
+    const row = (id, status) => ({ ...chatRow(id, "hermes", "edit"), status });
+    const root = await open([row("c1", "waiting_approval"), row("c2", "running"), row("c3", "done"), row("c4", null), row("c5", "failed")], [HERMES]);
+    await need(threadReq(), "c1 thread").answer(thread([turn("t1", "one", 1, { status: "waiting_approval", approval: { request_id: "r1" } })]));
+    const signs = (html) => [...html.matchAll(/class="dot ([a-z]*)"/g)].map((m) => m[1]);
+    const list = root.querySelector("#chatList").innerHTML;
+    assert.deepEqual(signs(list), ["bad", "busy", "on", "", ""]);  // what failed is over, so it isn't lit
+    assert.deepEqual(list.match(/needs you|working|failed/g), ["needs you", "working", "failed"]);
+    assert.deepEqual(signs(head(root)), ["bad"]);
+  },
+
+  async the_end_stays_in_sight() {
+    const root = await open([C1], [HERMES]);
+    await need(threadReq(), "c1 thread").answer(thread([turn("t1", "one", 1)]));
+    const el = root.querySelector("#chatStream");
+    const scroll = (top) => { el.scrollTop = top; el.fire("scroll", {}); };
+    const resize = (height) => { el.clientHeight = height; el.fire("scroll", {}); measure(); };  // in the browser's order
+    el.scrollHeight = 900;
+    resize(500);
+    scroll(400);  // the end: 400 above and 500 in sight
+    resize(300);  // the bar with the changes arrives
+    assert.ok(el.scrollTop >= 600, `the end is out of sight: ${el.scrollTop}`);
+    scroll(100);  // reading further up
+    resize(200);
+    assert.equal(el.scrollTop, 100, "it moved while somebody was reading");
   },
 
   async a_failed_send_stays_with_its_chat() {

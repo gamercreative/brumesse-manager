@@ -47,6 +47,49 @@ const scenarios = {
     measure();  // the new answer isn't there yet: this threw
   },
 
+  async the_fastest_run_is_the_lit_one() {
+    const run = (id, gen_tps) => ({ id, label: id, engine: "ollama", gen_tps, prefill: [512, 4096].map((size) => ({ size, tps: gen_tps * 10 })) });
+    const html = (part) => document.querySelector("#view").querySelector(part).innerHTML;
+    const tones = () => [...html("#benchCharts").matchAll(/<i style="background:var\(--s(\d)\)"><\/i>([a-z]+)/g)].map((m) => m[2] + m[1]);
+    await start("bench");
+    await answer("/api/bench", { machine: "Test", results: [run("small", 62), run("large", 18), run("middle", 35)], presets: [], ollama: [], llama: {} });
+    assert.deepEqual(tones(), ["small1", "large3", "middle4"]);
+    for (const part of ["#benchCharts", "#benchTable"]) assert.match(html(part), /var\(--s1\)/);
+    const small = { checked: false, dataset: { sel: "small" } };
+    document.querySelector("#view").fire("change", { target: { closest: (s) => (s === "[data-sel]" ? small : null) } });
+    assert.deepEqual(tones(), ["large3", "middle1"], "the light goes to the next one, and the others keep their grey");
+  },
+
+  async a_failed_job_is_lit_until_you_close_it() {
+    const bar = () => document.querySelector("#activityBar").innerHTML;
+    const sign = () => bar().match(/class="dot ([a-z]*)"/)[1];
+    const done = (finished, ok) => ({ machine: "Test", links: [], job: { name: "Restart Ollama", finished, ok, lines: [] } });
+    await start("logs");
+    await tick(done(1, true));
+    assert.equal(sign(), "on");
+    await tick(done(2, false));
+    assert.equal(sign(), "bad");
+    await click(document, "#activityBar", {});
+    assert.equal(sign(), "");
+    assert.match(bar(), /Restart Ollama · failed/);
+  },
+
+  async restart_is_lit_only_when_something_changed() {
+    const llama = (differs) => ({ status: { installed: true, running: true, health: "ready", alias: "m", count: 1, differs }, presets: {}, active: null,
+      defaults: { host: "" }, cache_types: [], bench: [] });
+    const restart = () => document.querySelector("#view").querySelector("#serverPanel").innerHTML.match(/<button[^>]*restart:llama[^>]*>/)[0];
+    await start("llama", "logs");
+    document.querySelector("#view").querySelector("#preset").elements = { model: new El("input") };
+    for (const differs of [false, true]) {
+      await openPage("logs");
+      await openPage("llama");
+      document.querySelector("#view").querySelector("#preset").elements = { model: new El("input") };
+      for (const r of waiting("/api/library")) await r.answer({ gguf: { models: [] }, ollama: { models: [] } });
+      for (const r of waiting("/api/llama")) await r.answer(llama(differs));
+      assert.equal(restart().includes("primary"), differs, restart());
+    }
+  },
+
   async llama_never_shows_the_last_machine() {
     const llama = (alias) => ({ status: { installed: true, running: true, health: "ready", alias, count: 1 }, presets: {}, active: null,
       defaults: { host: "" }, cache_types: [], bench: [] });

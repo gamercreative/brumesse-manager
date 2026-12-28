@@ -15,7 +15,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc -O -target "$(uname -m)-apple-macos13.0" -o "$APP/Contents/MacOS/$NAME" "$DIR/app/main.swift" \
   -framework Cocoa -framework WebKit -framework UserNotifications
 
-# App icon from app/icon.png (1024 px, made by app/make_icon.py from app/icon-photo.jpg)
+# App icon from app/icon.png (1024 px). app/make_icon.py makes the menu bar signs and ui/brand.png from it.
 ICONSET="$DIR/build/AppIcon.iconset"; rm -rf "$ICONSET"; mkdir -p "$ICONSET"
 for s in 16 32 128 256 512; do
   sips -z $s $s "$DIR/app/icon.png" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
@@ -23,7 +23,7 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$ICONSET"
-cp "$DIR/app/MenuIcon.png" "$DIR/app/MenuIcon@2x.png" "$APP/Contents/Resources/"
+cp "$DIR"/app/MenuIcon*.png "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

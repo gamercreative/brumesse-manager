@@ -131,7 +131,7 @@ def _minutes(seconds):
 
 
 def look(s, now=None, fresh=False):
-    """[{name, label, icon, running, doing, busy, active, url, model, answer}] of the installed agents.
+    """[{name, label, icon, running, doing, busy, waits, active, url, model, answer}] of the installed agents.
     `answer` is from the loop's last look; fresh=True asks the models now."""
     now, out, active = now or time.time(), [], jobs(s)
     for a in AGENTS:
@@ -154,7 +154,8 @@ def look(s, now=None, fresh=False):
             _ANSWERS[url] = ask(url)
         answer = _ANSWERS.get(url) if is_ours(url) else "elsewhere" if url else None
         out.append({"name": a.name, "label": a.label, "icon": a.icon, "running": running, "doing": doing,
-                    "busy": bool(job), "active": bool(mine), "url": url, "model": model, "answer": answer})
+                    "busy": bool(job), "waits": bool(job) and job["status"] == "waiting_approval",
+                    "active": bool(mine), "url": url, "model": model, "answer": answer})
     return out
 
 
@@ -172,7 +173,7 @@ def text(a):
 @panel("overview", "agents", "cards", "Agents", 5, refresh=5)
 def agents_panel(s, remote_view):
     items = [{"title": a["label"], "icon": a["icon"], "on": a["running"] is not False and a["answer"] != "silent",
-              "busy": a["busy"], "detail": text(a), "buttons": []} for a in look(s)]
+              "busy": a["busy"], "needs": a["waits"], "detail": text(a), "buttons": []} for a in look(s)]
     return {"items": items} if items else None
 
 

@@ -375,3 +375,9 @@ and stop.
   model). Left: a real model on the real Macs, and the trial during the seven days.
 - 2026-12-24, back after a crash (2.10): `hm/comeback.py`, `app/main.swift` and the limit in `install-linux.sh`. Tests in
   `test_comeback`; `tests/smoke/comeback.sh` crashes the real app and service in CI. Left: the same on the real Macs.
+- 2026-12-28, the window in Brumesse's own style (2.11): akram chose it before the joint test, as the one exception to the
+  freeze. `docs/DESIGN.md` describes it, `test_design` keeps it, and `tests/smoke/window.mjs` counts the lights on every
+  page. New is a sign for an agent that waits for your answer (`waits` in `hm/agents.py`). Found on the way and fixed: in a
+  chat with a repo, the bar with the changes could push the open question out of sight (`test_the_end_stays_in_sight`), and
+  long bars in the benchmark were shorter than their numbers. The photo the old icon was made from is gone, because the
+  icon is drawn now. Left: the same on the real Macs.

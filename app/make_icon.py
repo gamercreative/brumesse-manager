@@ -1,86 +1,72 @@
-"""Brumesse app icon from app/icon-photo.jpg. Run: python3 app/make_icon.py app/icon-photo.jpg app/icon.png
-(needs numpy and Pillow; also writes MenuIcon.png, MenuIcon@2x.png and brand.png in the current folder)."""
-import sys
+"""The small pictures of her, made from app/icon.png: python3 app/make_icon.py   (needs numpy and Pillow)
+
+The icon is she by day, 1024 pixels, drawn by the engine of her avatar. This makes from it:
+
+    ui/brand.png                    the icon without its border, for the window
+    app/MenuIcon.png, @2x           her head and hair for the menu bar, as an outline: all is well
+    app/MenuIconFull.png, @2x       the same, but full: something waits for you
+"""
+import os
+
 import numpy as np
 from PIL import Image, ImageFilter
 
-SRC = sys.argv[1]
-OUT = sys.argv[2] if len(sys.argv) > 2 else "icon.png"
-N = 1024
+HERE = os.path.dirname(os.path.abspath(__file__))
+HIGH, SIZE = 16, 18                # she is 16 points high, on a square of 18
+EDGE, HAIR = 1.4, 1.0              # how thick her edge is, and the line where her hair begins, in points
+LEFT, TOP, RIGHT, BOTTOM = 430, 112, 770, 566          # where her head and hair are in the icon, above her arm
+HAIRLINE = ([(478, 236), (545, 236), (590, 300), (578, 412)], [(578, 412), (572, 470), (552, 520), (536, 640)])
+ROOM = 40                          # empty dots around her, so that nothing touches the border
 
-def smoothstep(e0, e1, x):
-    t = np.clip((x - e0) / (e1 - e0), 0, 1)
-    return t * t * (3 - 2 * t)
 
-# 1. silhouette alpha (white figure on a dark checkerboard + grid, which stays below ~140)
-L = np.asarray(Image.open(SRC).convert("L")).astype(np.float32)
-alpha = smoothstep(130, 238, L)
-h, w = alpha.shape
-s = 1.8                       # hair top near y=265, body bottom below the icon's edge
-ox, oy = 512 - 195 * s, 924 - (h - 1) * s + 6
-fig = Image.fromarray((alpha * 255).astype(np.uint8)).resize((round(w * s), round(h * s)), Image.LANCZOS)
-fig_a = Image.new("L", (N, N), 0)
-fig_a.paste(fig, (round(ox), round(oy)))
-fa = np.asarray(fig_a).astype(np.float32) / 255
+def soft(shape, radius):
+    """The same shape with rounder corners."""
+    return np.asarray(Image.fromarray(shape.astype(np.uint8) * 255).filter(ImageFilter.GaussianBlur(radius))) > 127
 
-# 2. the macOS icon shape: 824 px rounded square (corner 185 px) on the 1024 grid, antialiased at 4x
-S = 4
-from PIL import ImageDraw
-big = Image.new("L", (N * S, N * S), 0)
-ImageDraw.Draw(big).rounded_rectangle((100 * S, 100 * S, 924 * S - 1, 924 * S - 1), radius=185 * S, fill=255)
-sq = big.resize((N, N), Image.LANCZOS)
-sqa = np.asarray(sq).astype(np.float32) / 255
 
-# 3. background: twilight gradient, halo behind the head, low mist
-y, x = np.mgrid[0:N, 0:N].astype(np.float32)
-t = (y - 100) / 824
-top, bot = np.array([58, 60, 128]), np.array([14, 15, 42])
-bg = top[None, None] * (1 - t[..., None]) + bot[None, None] * t[..., None]
-diag = ((x - 100) / 824)[..., None]
-bg = bg + np.array([18, 4, 30])[None, None] * diag              # a little violet to the right
-halo = np.exp(-(((x - 512) / 300) ** 2 + ((y - 400) / 270) ** 2))[..., None]
-bg = bg * (1 - .55 * halo) + np.array([196, 188, 255])[None, None] * .55 * halo
-mist = Image.new("L", (N, N), 0)
-from PIL import ImageDraw
-d = ImageDraw.Draw(mist)
-for cx, cy, rx, ry, v in ((300, 760, 380, 70, 70), (760, 820, 360, 60, 60), (520, 640, 420, 40, 38)):
-    d.ellipse((cx - rx, cy - ry, cx + rx, cy + ry), fill=v)
-mist = np.asarray(mist.filter(ImageFilter.GaussianBlur(46))).astype(np.float32)[..., None] / 255
-bg = bg * (1 - mist) + np.array([220, 218, 255])[None, None] * mist
+def way(shape, points):
+    """For every dot of the shape: how far it is to the nearest of these points (y, x)."""
+    rows, cols = np.nonzero(shape)
+    far = np.full(shape.shape, 1e9, np.float32)
+    for y in np.unique(rows):
+        xs = cols[rows == y].astype(np.float32)
+        far[y, xs.astype(int)] = np.sqrt((points[:, :1] - y) ** 2 + (points[:, 1:] - xs) ** 2).min(0)
+    return far
 
-# 4. figure: soft glow, then the figure in near-white fading to lavender at the bottom
-glow = np.asarray(fig_a.filter(ImageFilter.GaussianBlur(22))).astype(np.float32)[..., None] / 255
-bg = bg * (1 - .45 * glow) + np.array([235, 232, 255])[None, None] * .45 * glow
-ft = np.clip((y - 200) / 724, 0, 1)[..., None]
-figc = np.array([252, 251, 255])[None, None] * (1 - ft) + np.array([214, 210, 255])[None, None] * ft
-img = bg * (1 - fa[..., None]) + figc * fa[..., None]
-# the mist drifts in front of the shoulders too, lightly
-img = img * (1 - .5 * mist) + np.array([220, 218, 255])[None, None] * .5 * mist
 
-# 5. glass rim: bright top edge, darker bottom edge
-inner = np.asarray(sq.filter(ImageFilter.GaussianBlur(3))).astype(np.float32) / 255
-rim = np.clip(sqa - inner, 0, 1) * 3
-img = img + (rim * np.clip(1 - (y - 100) / 500, 0, 1) * 140)[..., None]
+def curve(p, steps=80):
+    """A Bézier curve through four points of the icon, as points (y, x) of the cut-out."""
+    t = np.linspace(0, 1, steps)[:, None]
+    (a, b, c, d) = np.asarray(p, float)
+    line = (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t * t * c + t ** 3 * d
+    return line[:, ::-1] - (TOP - ROOM, LEFT - ROOM)
 
-rgb = np.clip(img, 0, 255).astype(np.uint8)
-icon = Image.fromarray(rgb).convert("RGBA")
-icon.putalpha(sq)
-# 6. drop shadow under the squircle
-shadow = Image.new("RGBA", (N, N), (0, 0, 0, 0))
-sh = sq.point(lambda v: int(v * .38)).filter(ImageFilter.GaussianBlur(18))
-shadow.putalpha(Image.new("L", (N, N), 0))
-shadow = Image.composite(Image.new("RGBA", (N, N), (0, 0, 0, 255)), shadow, sh)
-shadow = shadow.transform((N, N), Image.AFFINE, (1, 0, 0, 0, 1, -12))
-out = Image.alpha_composite(shadow, icon)
-out.save(OUT)
 
-# menu-bar template (black + alpha) and a small mark for the window's sidebar
-crop = Image.fromarray((alpha * 255).astype(np.uint8)).crop((40, 15, 372, 389))
-for size, name in ((18, "MenuIcon.png"), (36, "MenuIcon@2x.png")):
-    a2 = crop.resize((round(332 / 374 * size), size), Image.LANCZOS)
-    m = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    blk = Image.new("RGBA", a2.size, (0, 0, 0, 255)); blk.putalpha(a2)
-    m.paste(blk, ((size - a2.size[0]) // 2, 0), blk)
-    m.save(name)
-icon.crop((100, 100, 924, 924)).resize((128, 128), Image.LANCZOS).save("brand.png")
+icon = Image.open(os.path.join(HERE, "icon.png")).convert("RGBA")
+icon.crop((100, 100, 924, 924)).resize((128, 128), Image.LANCZOS).save(os.path.join(HERE, "..", "ui", "brand.png"))
+
+# She is dark on a bright wall. Close the gaps between her locks, leave out single hairs, and end above her arm.
+grey = np.asarray(icon.crop((LEFT, TOP, RIGHT, BOTTOM + 60))).astype(float)[..., :3].mean(2)
+dark = Image.fromarray(np.pad((grey < 95).astype(np.uint8) * 255, ROOM))
+her = soft(np.asarray(dark.filter(ImageFilter.MaxFilter(25)).filter(ImageFilter.MinFilter(25))) > 127, 9)
+her[ROOM + BOTTOM - TOP:] = False
+her = soft(her, 14)
+
+rows, cols = np.nonzero(her)
+top, left, high, wide = rows.min(), cols.min(), np.ptp(rows) + 1, np.ptp(cols) + 1
+point = high / HIGH                                    # one point of the menu bar, in dots of the icon
+inner = her[1:-1, :-2] & her[1:-1, 2:] & her[:-2, 1:-1] & her[2:, 1:-1]
+to_edge = way(her, np.argwhere(her & ~np.pad(inner, 1)).astype(np.float32))
+hairline = way(her, np.vstack([curve(p) for p in HAIRLINE]).astype(np.float32)) < HAIR * point / 2
+
+for name, sign in (("MenuIcon", her & ((to_edge < EDGE * point) | hairline)), ("MenuIconFull", her & ~hairline)):
+    for scale, end in ((1, ".png"), (2, "@2x.png")):
+        side = round(SIZE * point)
+        square = np.zeros((side, side), np.uint8)
+        y, x = (side - high) // 2, (side - wide) // 2
+        square[y:y + high, x:x + wide] = sign[top:top + high, left:left + wide] * 255
+        small = Image.fromarray(square).resize((SIZE * scale, SIZE * scale), Image.LANCZOS)
+        picture = Image.new("RGBA", small.size, (0, 0, 0, 0))
+        picture.putalpha(small)                        # black, and how much of it: macOS gives it the menu bar's colour
+        picture.save(os.path.join(HERE, name + end))
 print("ok")
