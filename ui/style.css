@@ -175,8 +175,8 @@ pre {
 .btn.primary { border-color: var(--b, var(--ink)); background: var(--g, var(--ink)); color: var(--w, var(--plate)); }
 .btn.primary:disabled, :is(.topbar, .card, .chat-side, td) .btn.primary, body:has(.toast.bad, .btn.armed) .btn.primary,
 .panel:has(.btn.primary) ~ .panel .btn.primary, .banner:has(.btn.primary) ~ .banner .btn.primary,
-.view:has(.banner, .notice .btn.primary, .chat-approval .btn, .chat-retry:not(.hidden)) .btn.primary:not(:is(.banner, .notice, .chat-approval, .chat-retry) .btn) { --b: var(--line); --g: var(--fill); --w: var(--ink); }
-body:not(:has(.toast.bad, .btn.armed)) .main:has(.card:not(.running) .btn.primary):not(:has(.banner)) .topbar .btn.primary:enabled { --b: var(--ink); --g: var(--ink); --w: var(--plate); }
+.view:has(.banner, .card .dot.bad, .notice .btn.primary, .chat-approval .btn, .chat-retry:not(.hidden)) .btn.primary:not(:is(.banner, .notice, .chat-approval, .chat-retry) .btn) { --b: var(--line); --g: var(--fill); --w: var(--ink); }
+body:not(:has(.toast.bad, .btn.armed)) .main:has(.card:not(.running) .btn.primary):not(:has(.banner, .card .dot.bad)) .topbar .btn.primary:enabled { --b: var(--ink); --g: var(--ink); --w: var(--plate); }
 .btn.primary:hover { border-color: var(--ink); }
 .btn.armed, .btn.armed:hover { white-space: normal; border-color: var(--ink); background: var(--ink); color: var(--plate); }
 

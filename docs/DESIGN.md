@@ -49,8 +49,8 @@ something does, and the number beside it says how much. A sun means that the Mac
 - A page says which button is its main one with `btn primary`. The first panel that has one gets the light. In a card, a
   row or a list of chats no main button is lit, because no row is more important than the next.
 - **Start all** has the light on the Overview while something is off.
-- What waits for you goes before all that: an alert, an agent's question, a message that couldn't be sent, a button that
-  asks once more. While it is there, every other main button is quiet.
+- What waits for you goes before all that: an alert, an agent that waits for your answer, a message that couldn't be
+  sent, a button that asks once more. While it is there, every other main button is quiet.
 - What you chose isn't lit: a page, a tab, a chat, a switch that is on. It says where you are, not where to look. Its
   words are in ink, on a fill.
 - In a graph the light is on the first line, and in the benchmark on the fastest run. The others are told apart by two

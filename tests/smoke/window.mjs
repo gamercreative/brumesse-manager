@@ -53,8 +53,15 @@ const sticksOut = () => {
 };
 
 // The first rule of docs/DESIGN.md: one light on a page at most. A lit button has the brightness of the words.
-const lit = () => [...document.querySelectorAll(".btn")].filter((b) => b.offsetParent
-  && getComputedStyle(b).backgroundColor === getComputedStyle(document.body).color).map((b) => b.textContent.trim());
+// With `waits` the first card is an agent that waits for an answer, and there is no alert.
+const lit = (waits) => {
+  if (waits) {
+    for (const banner of document.querySelectorAll(".banner")) banner.remove();
+    document.querySelector(".card .dot").className = "dot bad";
+  }
+  return [...document.querySelectorAll(".btn")].filter((b) => b.offsetParent
+    && getComputedStyle(b).backgroundColor === getComputedStyle(document.body).color).map((b) => b.textContent.trim());
+};
 
 async function everyPage(page) {
   await page.waitForFunction(() => document.querySelectorAll('#nav [data-page="chat"], #nav [data-page="settings"]').length === 2);
@@ -67,6 +74,7 @@ async function everyPage(page) {
     }, null, { timeout: 20000 });
     const lights = await page.evaluate(lit);
     assert.ok(lights.length <= 1, `${id} has ${lights.length} lights: ${lights}`);
+    if (id === "overview") assert.deepEqual(await page.evaluate(lit, true), [], "an agent that waits has the light, and no button");
     if (id === "devices") {
       await page.fill('#deviceForm [name="name"]', "Air");
       await page.click("#deviceAdd");
