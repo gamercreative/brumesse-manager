@@ -1,4 +1,4 @@
-# Temporary: photos of the real app on a Mac. It goes again with the next commit.
+# Temporary: photos on a Mac. It goes again with the next commit.
 name: Look on a Mac
 
 on:
@@ -9,10 +9,17 @@ permissions:
   contents: read
 
 jobs:
-  mac:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [app, pages]
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - name: Photos of the real app
-        run: .github/look/look.sh
+      - if: matrix.what == 'pages'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install webkit
+      - run: .github/look/look.sh ${{ matrix.what }}
